@@ -1,4 +1,4 @@
-// Inlines vendor scripts + referral codes into a single self-contained dist/index.html
+// Inlines vendor scripts + referral codes into dist/index.html and copies static routes/assets.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,4 +22,13 @@ html = html.replace('/*@codes*/null', JSON.stringify(embedded));
 
 fs.mkdirSync(path.join(ROOT, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(ROOT, 'dist/index.html'), html);
+
+for (const [from, to] of [
+  ['src/welcome', 'dist/welcome'],
+  ['assets', 'dist/assets'],
+]) {
+  const src = path.join(ROOT, from);
+  if (fs.existsSync(src)) fs.cpSync(src, path.join(ROOT, to), { recursive: true });
+}
+
 console.log(`built dist/index.html (${(html.length / 1024).toFixed(0)} KB)${noCodes ? ' without codes' : ''}`);

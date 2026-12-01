@@ -343,6 +343,7 @@ function allocate(body) {
 
 const json = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
 const readBody = req => new Promise(r => { let b = ''; req.on('data', d => b += d); req.on('end', () => { try { r(b ? JSON.parse(b) : {}); } catch { r({}); } }); });
+const mime = f => /\.html$/i.test(f) ? 'text/html; charset=utf-8' : /\.js$/i.test(f) ? 'text/javascript; charset=utf-8' : /\.css$/i.test(f) ? 'text/css; charset=utf-8' : /\.mp4$/i.test(f) ? 'video/mp4' : /\.jpe?g$/i.test(f) ? 'image/jpeg' : /\.png$/i.test(f) ? 'image/png' : /\.svg$/i.test(f) ? 'image/svg+xml' : 'application/octet-stream';
 // Heartbeat from luma-checkin-poller.mjs (the browser-session helper); the wall turns it into the status light.
 let poller = null;
 const pollerView = () => poller && { ...poller, ageMs: Date.now() - poller.receivedAt };
@@ -355,8 +356,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/assets/') && req.method === 'GET') {
       const f = path.join(ROOT, 'assets', path.normalize(url.pathname.slice('/assets/'.length)).replace(/^(\.\.[/\\])+/, ''));
       if (!f.startsWith(path.join(ROOT, 'assets')) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end('not found'); }
-      const type = /\.jpe?g$/i.test(f) ? 'image/jpeg' : /\.png$/i.test(f) ? 'image/png' : /\.svg$/i.test(f) ? 'image/svg+xml' : 'application/octet-stream';
-      res.writeHead(200, { 'content-type': type, 'cache-control': 'public, max-age=86400' }); return fs.createReadStream(f).pipe(res);
+      res.writeHead(200, { 'content-type': mime(f), 'cache-control': 'public, max-age=86400' }); return fs.createReadStream(f).pipe(res);
     }
     if (!authed(req, url)) {
       if ((req.headers.accept || '').includes('text/html')) { res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<title>Grok Bot</title><body style="background:#000;color:#8a8f9a;font:14px Menlo,monospace;padding:40px">● locked — open the wall with <code>?key=…</code></body>'); }
@@ -439,10 +439,10 @@ const server = http.createServer(async (req, res) => {
     // static
     let file = url.pathname === '/' ? '/index.html' : url.pathname;
     file = path.normalize(file).replace(/^(\.\.[/\\])+/, '');
-    const full = path.join(ROOT, 'dist', file);
+    let full = path.join(ROOT, 'dist', file);
+    if (full.startsWith(path.join(ROOT, 'dist')) && fs.existsSync(full) && fs.statSync(full).isDirectory()) full = path.join(full, 'index.html');
     if (!full.startsWith(path.join(ROOT, 'dist')) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) { res.writeHead(404); return res.end('not found'); }
-    const type = full.endsWith('.html') ? 'text/html; charset=utf-8' : full.endsWith('.js') ? 'text/javascript' : 'application/octet-stream';
-    res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
+    res.writeHead(200, { 'content-type': mime(full), 'cache-control': 'no-store' });
     fs.createReadStream(full).pipe(res);
   } catch (e) {
     json(res, 500, { message: String(e.message || e) });

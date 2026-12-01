@@ -2,7 +2,8 @@
 
 Luma 活动签到后，大屏上的 ASCII Grok Bot 会按姓名欢迎每位来宾。可选：同时给来宾发一封带 Cursor 兑换码的邮件（默认关闭）。
 
-- **欢迎墙**：一个网页，只负责显示，用任何普通浏览器打开即可。
+- **签到欢迎墙**：`/`，只负责显示，用任何普通浏览器打开即可。
+- **南京 Greeting 页面**：`/welcome/`，活动开场页，内置南京场打招呼视频。
 - **服务**（`serve.mjs`）：保存签到名单、分配兑换码、发邮件。
 - **轮询脚本**（`luma-checkin-poller.mjs`）：在组织者电脑上打开一个已登录 Luma 的 Chrome，读取签到名单，推给服务。
 
@@ -57,8 +58,9 @@ npm run checkins:on      # 终端 2：启动轮询脚本，窗口保持打开
 场次相关的内容都在 `.env` 和 `data/`。新一场就是换一份配置：
 
 ```sh
-LUMA_EVENT_URL=https://luma.com/spacexai-zhengzhou1128   # luma.com 链接、slug 或 evt-… id
-EVENT_NAME=                                              # 大屏标题；留空则用 Luma 上的活动标题
+LUMA_EVENT_URL=https://luma.com/spacexai-nanjing1205     # luma.com 链接、slug 或 evt-… id
+LUMA_EVENT_ID=evt-0aBV5lnx5UetDXZ                        # 备用；LUMA_EVENT_URL 优先
+EVENT_NAME=Grok Bot Meetup 南京站                         # 大屏标题；留空则用 Luma 上的活动标题
 LUMA_POLL_ON_START=0                                     # 默认 0：每次启动轮询都是关的
 ```
 
@@ -124,7 +126,9 @@ docker compose up -d --build                      # 服务监听 127.0.0.1:8787
 ## 仓库结构
 
 ```
-src/index.html           欢迎墙页面（three.js 和 qrcode-generator 构建时内联）
+src/index.html           签到欢迎墙页面（three.js 和 qrcode-generator 构建时内联）
+src/welcome/index.html   南京 Greeting 页面（构建到 /welcome/）
+assets/video/            Greeting 页面视频等静态资源
 serve.mjs                服务：静态页、名单、发码、邮件队列、webhook
 luma-checkin-poller.mjs  组织者电脑上的 Luma 轮询脚本
 luma-event.mjs           把 Luma 链接/slug 解析成活动 id 和标题

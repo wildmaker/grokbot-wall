@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="grokbot">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grok Bot Meetup 南京站</title>
+<link rel="icon" href="https://grok-bot-thumbnail-tool.vercel.app/favicon.svg" type="image/svg+xml">
+<style>
+  :root{
+    --fg:#0a0a0c;
+    --muted:rgb(10 10 12 / .6);
+    --line:rgb(10 10 12 / .12);
+    --panel:rgb(255 255 255 / .72);
+    --pink:#e152b0;
+    --blue:#3b93f0;
+    --green:#2fbfa0;
+    --brown:#8b5e3c;
+    font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%;background:#fff;color:var(--fg)}
+  body{min-height:100dvh;overflow:hidden}
+  a{color:inherit}
+  button{font:inherit}
+  .welcome-root{position:relative;display:flex;min-height:100dvh;overflow:hidden;opacity:0;animation:page-in .45s ease-out forwards}
+  .welcome-bg{position:fixed;inset:0;z-index:-2;background:radial-gradient(900px 620px at 10% 16%,rgb(225 82 176 / .16),transparent 58%),radial-gradient(720px 480px at 86% 8%,rgb(139 94 60 / .12),transparent 52%),radial-gradient(980px 720px at 90% 48%,rgb(59 147 240 / .15),transparent 56%),radial-gradient(820px 560px at 94% 100%,rgb(47 191 160 / .2),transparent 52%),#fff}
+  .welcome-bg::before{content:"";position:absolute;inset:-20%;background:radial-gradient(circle at 50% 42%,rgb(241 239 233 / .55),transparent 48%);animation:drift 18s ease-in-out infinite alternate}
+  .logo-scene{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+  .float-logo{position:absolute;width:var(--size);height:var(--size);opacity:var(--alpha,.75);filter:drop-shadow(0 10px 18px rgb(10 10 12 / .1));animation:floaty var(--dur,10s) ease-in-out infinite alternate}
+  .float-logo img{display:block;width:100%;height:100%;object-fit:contain}
+  .float-logo:nth-child(1){--size:clamp(72px,14vw,150px);--dur:9s;left:4%;top:14%;--x:-12px;--y:10px}
+  .float-logo:nth-child(2){--size:clamp(36px,6.5vw,68px);--dur:7.5s;right:9%;top:7%;--x:6px;--y:-8px;--alpha:.65}
+  .float-logo:nth-child(3){--size:clamp(96px,18vw,190px);--dur:11s;right:5%;top:34%;--x:14px;--y:-6px;--alpha:.58}
+  .float-logo:nth-child(4){--size:clamp(180px,34vw,360px);--dur:13s;right:-6%;bottom:-12%;--x:-8px;--y:12px;--alpha:.42}
+  .float-logo:nth-child(5){--size:54px;--dur:12s;left:18%;bottom:16%;--x:10px;--y:-14px;--alpha:.55}
+  .welcome-stage{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(320px,.82fr);align-items:center;gap:clamp(1.5rem,4vw,4rem);width:100%;padding:clamp(2rem,6vh,4rem) clamp(1.25rem,5vw,5rem)}
+  .hero{text-align:center}
+  .brand-lockup{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:clamp(.65rem,1.4vw,1.15rem)}
+  .brand-lockup img{width:clamp(92px,12vw,150px);height:auto;opacity:0;animation:mark-in .55s ease-out .08s forwards}
+  .brand-name{font-size:clamp(2.2rem,6.2vw,6.4rem);font-weight:760;letter-spacing:-.055em;line-height:.95;opacity:0;transform:translateY(12px);animation:text-in .7s cubic-bezier(.16,1,.3,1) .14s forwards}
+  h1{margin:.65rem auto 0;max-width:16ch;font-size:clamp(1.6rem,3.8vw,3.8rem);font-weight:560;letter-spacing:-.035em;line-height:1.16;opacity:0;transform:translateY(14px);animation:text-in .7s cubic-bezier(.16,1,.3,1) .32s forwards}
+  .event-meta{display:flex;flex-direction:column;align-items:center;gap:.22rem;margin-top:.75rem;color:var(--muted);font-size:clamp(1rem,1.8vw,1.55rem);line-height:1.45;opacity:0;transform:translateY(14px);animation:text-in .7s cubic-bezier(.16,1,.3,1) .54s forwards}
+  .event-meta strong{color:rgb(10 10 12 / .72);font-weight:650}
+  .identity{margin:1rem auto 0;max-width:50ch;color:rgb(10 10 12 / .52);font-size:clamp(.88rem,1.2vw,1.05rem);line-height:1.65;opacity:0;transform:translateY(14px);animation:text-in .7s cubic-bezier(.16,1,.3,1) .72s forwards}
+  .registration{display:inline-flex;align-items:center;gap:.45rem;margin-top:1.3rem;padding:.78rem 1.15rem;border:1px solid var(--line);border-radius:999px;background:rgb(255 255 255 / .78);box-shadow:0 12px 40px rgb(10 10 12 / .08);font-weight:650;text-decoration:none;opacity:0;transform:translateY(14px);animation:text-in .7s cubic-bezier(.16,1,.3,1) .88s forwards}
+  .registration:hover{border-color:rgb(10 10 12 / .25);background:#fff}
+  .video-card{align-self:center;border:1px solid var(--line);border-radius:28px;background:var(--panel);box-shadow:0 28px 80px rgb(10 10 12 / .12);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);overflow:hidden;opacity:0;transform:translateY(18px);animation:text-in .8s cubic-bezier(.16,1,.3,1) .65s forwards}
+  .video-card header{display:flex;align-items:center;gap:.7rem;padding:1rem 1.15rem;border-bottom:1px solid var(--line);font-size:.92rem;color:var(--muted)}
+  .video-card header img{width:28px;height:28px}
+  .video-card h2{margin:0;color:var(--fg);font-size:1rem;line-height:1.2}
+  video{display:block;width:100%;aspect-ratio:16/9;background:#08080a}
+  .video-note{padding:.95rem 1.15rem;color:var(--muted);font-size:.9rem;line-height:1.55}
+  .stage-actions{position:fixed;right:1.25rem;top:1.25rem;z-index:30;display:flex;gap:.5rem;opacity:0;animation:text-in .8s ease-out .4s forwards}
+  .stage-btn{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;background:rgb(255 255 255 / .82);color:var(--fg);box-shadow:0 1px 2px rgb(10 10 10 / .04),0 6px 16px -10px rgb(10 10 10 / .25);padding:.55rem 1rem;cursor:pointer;text-decoration:none}
+  .stage-btn:hover{background:#fff;border-color:rgb(10 10 12 / .24)}
+  .stage-btn:focus-visible{outline:2px solid #0a0a0a;outline-offset:3px}
+  .sh-overlay{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;color:var(--fg);animation:page-in .35s cubic-bezier(.16,1,.3,1)}
+  .sh-overlay[hidden]{display:none}
+  .sh-bg{position:absolute;inset:0;background:radial-gradient(900px 620px at 10% 16%,rgb(225 82 176 / .16),transparent 58%),radial-gradient(980px 720px at 90% 48%,rgb(59 147 240 / .16),transparent 56%),radial-gradient(820px 560px at 94% 100%,rgb(47 191 160 / .2),transparent 52%),rgb(255 255 255 / .92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+  .sh-content{position:relative;text-align:center;padding:4vh 6vw;max-width:90vw}
+  .sh-title{margin:0;font-size:clamp(2rem,5.2vw,5rem);font-weight:740;letter-spacing:-.03em;line-height:1.15}
+  .sh-sub{margin:2.2vh auto 0;max-width:60ch;font-size:clamp(1.05rem,2.1vw,2rem);line-height:1.5;color:var(--muted)}
+  .sh-time{margin-top:4vh;font-size:clamp(6rem,24vw,22rem);font-weight:760;letter-spacing:-.05em;line-height:1;font-variant-numeric:tabular-nums;transition:opacity .3s}
+  .sh-overlay.paused .sh-time{opacity:.35;animation:blink 1.4s ease-in-out infinite}
+  .sh-overlay.last .sh-time{color:var(--pink)}
+  .sh-bar{margin:4vh auto 0;width:min(56vw,900px);height:6px;border-radius:999px;background:rgb(10 10 12 / .08);overflow:hidden}
+  .sh-bar span{display:block;width:100%;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--pink),var(--blue),var(--green));transform-origin:left;transition:transform .25s linear}
+  .sh-hint{margin-top:2.4vh;color:rgb(10 10 12 / .38);font-size:clamp(.8rem,1.1vw,1rem)}
+  .sh-actions{position:absolute;right:1.25rem;top:1.25rem;display:flex;gap:.5rem}
+  .sh-overlay.done .sh-time{white-space:nowrap;font-size:clamp(2.4rem,7vw,7.5rem);letter-spacing:-.03em;animation:pop .7s cubic-bezier(.16,1,.3,1)}
+  .sh-overlay.done .sh-title,.sh-overlay.done .sh-sub,.sh-overlay.done .sh-bar{display:none}
+  @keyframes page-in{to{opacity:1}}
+  @keyframes drift{to{transform:translate(6%,4%) scale(1.15)}}
+  @keyframes floaty{to{transform:translate(var(--x),var(--y)) rotate(2deg)}}
+  @keyframes mark-in{to{opacity:1}}
+  @keyframes text-in{to{opacity:1;transform:none}}
+  @keyframes blink{50%{opacity:.15}}
+  @keyframes pop{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
+  @media (max-width:900px){
+    body{overflow:auto}
+    .welcome-stage{grid-template-columns:1fr;padding-top:5.5rem}
+    .video-card{width:min(720px,100%);justify-self:center}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation-duration:.001ms!important;animation-delay:0s!important;transition:none!important}
+    .float-logo{transform:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="welcome-root">
+  <div class="welcome-bg" aria-hidden="true"></div>
+  <div class="logo-scene" aria-hidden="true">
+    <span class="float-logo"><img src="https://grok-bot-thumbnail-tool.vercel.app/assets/CUBE_2D_DARK-DqZHf7Al.png" alt=""></span>
+    <span class="float-logo"><img src="https://grok-bot-thumbnail-tool.vercel.app/assets/CUBE_2D_DARK-DqZHf7Al.png" alt=""></span>
+    <span class="float-logo"><img src="https://grok-bot-thumbnail-tool.vercel.app/assets/CUBE_2D_DARK-DqZHf7Al.png" alt=""></span>
+    <span class="float-logo"><img src="https://grok-bot-thumbnail-tool.vercel.app/assets/CUBE_2D_DARK-DqZHf7Al.png" alt=""></span>
+    <span class="float-logo"><img src="https://grok-bot-thumbnail-tool.vercel.app/assets/CUBE_2D_DARK-DqZHf7Al.png" alt=""></span>
+  </div>
+
+  <main class="welcome-stage">
+    <section class="hero" aria-labelledby="event-title">
+      <div class="brand-lockup">
+        <img src="https://grok-bot-thumbnail-tool.vercel.app/assets/LOCKUP_VERTICAL_2D_DARK-BjsjCrzO.png" width="640" height="640" alt="Grok Bot">
+        <div class="brand-name">Grok Bot</div>
+      </div>
+      <h1 id="event-title">Grok Bot Meetup 南京站</h1>
+      <div class="event-meta">
+        <strong>2026年12月5日 周六 · 14:00–18:00</strong>
+        <span>13:30 开始签到</span>
+        <span>江苏省南京市雨花台区雨花街道玉兰路99号(明发广场地铁竑2A口旁)明发新河湾酒店(南京南站店)</span>
+      </div>
+      <p class="identity">SpaceXSI Community Bot ambassador 社区交流活动。这里不代表任何公司的官方活动，也不发布未公开嘉宾或议程。</p>
+      <a class="registration" href="https://luma.com/spacexai-nanjing1205">公开报名页：https://luma.com/spacexai-nanjing1205</a>
+    </section>
+
+    <aside class="video-card" aria-labelledby="video-title">
+      <header>
+        <img src="https://grok-bot-thumbnail-tool.vercel.app/assets/CUBE_2D_DARK-DqZHf7Al.png" width="128" height="128" alt="">
+        <div>
+          <h2 id="video-title">南京场打招呼视频</h2>
+          <div>本地构建内置播放 · H.264 / AAC</div>
+        </div>
+      </header>
+      <video controls playsinline preload="metadata" src="/assets/video/nanjing-greeting.mp4"></video>
+      <div class="video-note">视频文件来自南京场素材：Ben Lang-南京场打招呼视频.mp4。没有使用占位城市视频。</div>
+    </aside>
+  </main>
+
+  <div class="stage-actions">
+    <button type="button" class="stage-btn" id="sayHelloBtn">👋 Say Hello</button>
+  </div>
+</div>
+
+<div class="sh-overlay" id="sh" hidden role="dialog" aria-modal="true" aria-labelledby="shTitle">
+  <div class="sh-bg" aria-hidden="true"></div>
+  <div class="sh-content">
+    <h2 class="sh-title" id="shTitle">和你的邻座打个招呼吧 👋</h2>
+    <p class="sh-sub">说说你是谁、平时用 Bot 做什么。今天最大的收获，可能就坐在你旁边。</p>
+    <div class="sh-time" id="shTime" aria-live="off">2:00</div>
+    <div class="sh-bar"><span id="shBar"></span></div>
+    <p class="sh-hint" id="shHint">空格 暂停 / 继续 · Esc 退出</p>
+  </div>
+  <div class="sh-actions">
+    <button type="button" class="stage-btn" id="shPause">暂停</button>
+    <button type="button" class="stage-btn" id="shRestart">重新开始</button>
+    <button type="button" class="stage-btn" id="shExit">退出 Esc</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const TOTAL = 120;
+  const $ = id => document.getElementById(id);
+  const ov = $('sh'), timeEl = $('shTime'), bar = $('shBar'), pauseBtn = $('shPause');
+  let remaining = TOTAL, endAt = 0, timer = null, paused = false, done = false;
+  const fmt = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  function render() {
+    const s = Math.ceil(remaining);
+    timeEl.textContent = fmt(s);
+    bar.style.transform = `scaleX(${remaining / TOTAL})`;
+    ov.classList.toggle('last', s <= 10 && !done);
+  }
+  function tick() {
+    remaining = Math.max(0, (endAt - performance.now()) / 1000);
+    render();
+    if (remaining <= 0) finish();
+  }
+  function run() {
+    endAt = performance.now() + remaining * 1000;
+    clearInterval(timer);
+    timer = setInterval(tick, 200);
+    paused = false;
+    ov.classList.remove('paused');
+    pauseBtn.textContent = '暂停';
+  }
+  function pause() {
+    tick();
+    clearInterval(timer);
+    timer = null;
+    paused = true;
+    ov.classList.add('paused');
+    pauseBtn.textContent = '继续';
+  }
+  function finish() {
+    clearInterval(timer);
+    timer = null;
+    done = true;
+    ov.classList.remove('paused', 'last');
+    ov.classList.add('done');
+    timeEl.textContent = '时间到！我们正式开始 🚀';
+    $('shHint').textContent = 'Esc 退出';
+    pauseBtn.hidden = true;
+    chime();
+  }
+  function start() {
+    remaining = TOTAL;
+    done = false;
+    ov.classList.remove('done', 'paused', 'last');
+    $('shHint').textContent = '空格 暂停 / 继续 · Esc 退出';
+    pauseBtn.hidden = false;
+    render();
+    run();
+  }
+  function open() {
+    ov.hidden = false;
+    unlockAudio();
+    start();
+    $('shExit').focus();
+  }
+  function close() {
+    clearInterval(timer);
+    timer = null;
+    ov.hidden = true;
+    $('sayHelloBtn').focus();
+  }
+  let ctx = null;
+  function unlockAudio() {
+    try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch (_) {}
+  }
+  function chime() {
+    if (!ctx) return;
+    const t0 = ctx.currentTime + 0.05;
+    [1046.5, 1318.5, 1568].forEach((f, i) => {
+      const t = t0 + i * 0.28;
+      [1, 2.76].forEach((mult, k) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.value = f * mult;
+        const peak = k ? 0.03 : 0.16;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(peak, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
+        o.connect(g).connect(ctx.destination);
+        o.start(t);
+        o.stop(t + 1.9);
+      });
+    });
+  }
+  $('sayHelloBtn').addEventListener('click', open);
+  $('shExit').addEventListener('click', close);
+  $('shRestart').addEventListener('click', start);
+  pauseBtn.addEventListener('click', () => (paused ? run() : pause()));
+  addEventListener('keydown', e => {
+    if (ov.hidden) return;
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.code === 'Space' || e.key === ' ') {
+      e.preventDefault();
+      if (!done) (paused ? run() : pause());
+    }
+  });
+  const q = new URLSearchParams(location.search).get('sayhello');
+  if (q) {
+    const n = Number(q);
+    if (n > 0) {
+      ov.hidden = false;
+      start();
+      remaining = n;
+      run();
+    }
+  }
+})();
+</script>
+</body>
+</html>
