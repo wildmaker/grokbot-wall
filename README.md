@@ -6,13 +6,43 @@ Luma 活动签到后，大屏上的 ASCII Grok Bot 会按姓名欢迎每位来�
 - **服务**（`serve.mjs`）：保存签到名单、分配兑换码、发邮件。
 - **轮询脚本**（`luma-checkin-poller.mjs`）：在组织者电脑上打开一个已登录 Luma 的 Chrome，读取签到名单，推给服务。
 
+## 首次部署（新机器 / 新 clone 先做）
+
+仓库里**没有**可直接上线的活动配置。`.env`、`data/state.json`、`data/check-in-cache.json`、`data/codes.json`、`data/luma-browser-profile/` 都在 `.gitignore` 里，每人/每场本地生成。
+
+**环境要求**
+
+- Node.js 22+（Docker 镜像用 22；本机 22/24 均可）
+- 本机已安装 **Google Chrome**（或 Chromium / Edge；找不到时可设 `LUMA_CHROME_PATH`）
+- 有该场 Luma 活动的**组织者账号**（轮询要靠已登录会话读签到名单）
+- 可选：Docker（只把服务放到服务器时才需要）
+
+**只需做一次**
+
+```sh
+git clone https://github.com/wildmaker/grokbot-wall.git
+cd grokbot-wall
+npm install
+
+cp .env.example .env
+# 必填：LUMA_EVENT_URL=https://luma.com/<本场活动>
+# 建议：WALL_TOKEN=<随机字符串>（大屏用 /?key=<token> 打开）
+
+# 不发兑换码也建议建空文件，避免误用示例假码：
+printf '%s\n' '{"A": [], "B": []}' > data/codes.json
+# 若要发码：按 data/codes.example.json 的格式写入真实码，并在 .env 填 RESEND_API_KEY、EMAIL_FROM
+
+npm run checkins:login   # 弹出 Chrome → 登录 Luma 组织者账号 → 关掉该窗口即可
+```
+
+完成后进下面的「开门前」。换场次见「配置：一个仓库，多场活动」。
+
 ## 现场速查（先看这里）
 
 ### 开门前（至少提前 30 分钟）
 
 ```sh
-cp .env.example .env     # 只需做一次；填 LUMA_EVENT_URL，建议再填 WALL_TOKEN
-npm run checkins:login   # 只需做一次：在弹出的 Chrome 里登录 Luma 组织者账号，登录后关掉
+# 若是全新机器，先完成上面的「首次部署」
 npm start                # 终端 1：启动服务，窗口保持打开
 npm run checkins:on      # 终端 2：启动轮询脚本，窗口保持打开
 ```
@@ -54,31 +84,36 @@ npm run checkins:on      # 终端 2：启动轮询脚本，窗口保持打开
 
 ## 配置：一个仓库，多场活动
 
-场次相关的内容都在 `.env` 和 `data/`。新一场就是换一份配置：
+场次相关的内容都在本地的 `.env` 和 `data/`（不入库）。新一场就是换一份配置：
 
 ```sh
-LUMA_EVENT_URL=https://luma.com/spacexai-zhengzhou1128   # luma.com 链接、slug 或 evt-… id
-EVENT_NAME=                                              # 大屏标题；留空则用 Luma 上的活动标题
-LUMA_POLL_ON_START=0                                     # 默认 0：每次启动轮询都是关的
+LUMA_EVENT_URL=https://luma.com/<your-event>   # luma.com 链接、slug 或 evt-… id
+EVENT_NAME=                                    # 大屏标题；留空则用 Luma 上的活动标题
+LUMA_POLL_ON_START=0                           # 默认 0：每次启动轮询都是关的
 ```
 
 - 服务启动时通过 Luma 公开接口把链接解析成活动 id 和标题，**不需要登录**。
 - 轮询脚本跟随服务当前的活动，两者不会读成不同的活动。设置里粘贴新链接可以切换活动。
 - `.env` 优先于 `data/state.json` 里存的旧活动。
-- **换场次**：用新的 `.env`，把 `data/state.json` 和 `data/check-in-cache.json` 移走（或留给 `data/archive/`），服务会重新建空名单。脚本缓存绑定活动，换活动后首次启动只建基线，不会补发历史签到，所以 **一定要在开门前启动脚本**。
+- **换场次**：
+  1. 改 `.env` 里的 `LUMA_EVENT_URL`（可选改 `EVENT_NAME`）
+  2. 把旧的 `data/state.json`、`data/check-in-cache.json` 移到 `data/archive/`（或删掉）
+  3. 重启服务；若 Luma 登录仍有效可跳过 `checkins:login`，否则重跑一次
+  4. 开门前再启动 `npm run checkins:on`（换活动后首次轮询只建基线，不会补发历史签到）
 - 其他环境变量见 `.env.example`；常用的有 `WALL_TOKEN`（访问密钥）、`LUMA_CHECKIN_POLL_MS`（轮询间隔，默认 2000，最小 1000）。
 
 ## 发码（默认关闭）
 
 - 控制台顶部有 **发码** 开关，默认关，只对之后签到的人生效。
 - 要发码：把兑换码放进 `data/codes.json`（格式见 `data/codes.example.json`：`A`、`B` 两个池，每项 `{code, url}`），并在 `.env` 填 `RESEND_API_KEY` 和 `EMAIL_FROM`（发件域名需在 Resend 验证），再打开开关。
-- **不发码也要有 `data/codes.json`**，内容为 `{"A": [], "B": []}`。找不到这个文件时，服务会退回使用示例文件里的假码。
+- **不发码**：用 `{"A": [], "B": []}` 的 `data/codes.json`。找不到这个文件时，服务会退回 `data/codes.example.json` 里的假码（终端会警告），欢迎墙仍可跑，但不要开「发码」。
 - 彩排用：`EMAIL_DRY_RUN=1` 只写日志不发信；`EMAIL_TEST_TO=你的邮箱` 把所有邮件改发给你。正式开场前清掉。
 - 邮件队列每秒发 2 封，失败会自动重试，重启后会重新排队未发的邮件。紧急接口：`GET /email/status`、`POST /email/sweep`、`POST /email/send-now`。
 
 ## 轮询脚本说明
 
-- 脚本用 Playwright 控制本机 Chrome（登录保存在 `data/luma-browser-profile/`，已被 Git 忽略），在 Luma 页面内调用组织者后台的签到名单接口，有新签到就 POST 到 `/allocate`。
+- 依赖：`npm install` 装好的 `playwright-core` + 本机 Chrome（不是 Playwright 自带的 Chromium）。
+- 脚本控制本机 Chrome（登录保存在 `data/luma-browser-profile/`，已被 Git 忽略），在 Luma 页面内调用组织者后台的签到名单接口，有新签到就 POST 到 `/allocate`。
 - 欢迎墙页面不能直接请求 Luma：浏览器跨域会被拦，也带不上你的登录。所以必须由脚本代劳。
 - 这是 Luma 未公开的接口，Luma 改版可能失效。也支持官方 `LUMA_API_KEY`（见 `.env.example`），本仓库默认按无 key、靠本机登录会话来用。
 - 开关由服务控制：控制台关闭轮询时，脚本不会向 Luma 发请求。
@@ -97,14 +132,18 @@ npm run checkins:login    # 登录 Luma，保存会话
 
 ## 部署到服务器（可选）
 
+只部署「服务 + 欢迎墙」。轮询脚本仍须在能弹出 Chrome、已登录 Luma 的电脑上跑，并把 `.env` 里的 `WALL_URL` 指到服务器。
+
 ```sh
-cp .env.example .env                              # 填好
-cp data/codes.example.json data/codes.json        # 不发码则改成 {"A": [], "B": []}
+cp .env.example .env                              # 至少填 LUMA_EVENT_URL、WALL_TOKEN
+printf '%s\n' '{"A": [], "B": []}' > data/codes.json   # 发码则改成真实码
 docker compose up -d --build                      # 服务监听 127.0.0.1:8787
+# 或：./deploy.sh          # 要求 .env 里已有非空 WALL_TOKEN
+# 或：./deploy.sh tunnel   # 同时起 Cloudflare named tunnel
 ```
 
-- 公网域名可用 Cloudflare named tunnel：配置见 `docker-compose.yml` 里的注释，然后 `docker compose --profile tunnel up -d`。`deploy.sh` 封装了这些命令。
-- 云端只放得下"服务 + 欢迎墙"：服务是常驻 Node 进程，名单存在本地文件，**不能直接放进 Vercel 或 Cloudflare Workers**。轮询脚本仍在本机，把 `WALL_URL` 指向云端地址即可。
+- 公网域名可用 Cloudflare named tunnel：配置见 `docker-compose.yml` 里的注释，然后 `docker compose --profile tunnel up -d`。
+- 服务是常驻 Node 进程，名单写在本地 `data/`，**不能直接放进 Vercel 或 Cloudflare Workers**。
 - **同时准备本机和云端两套时**：同一时间只让一个当"主"（轮询脚本的 `WALL_URL` 指向谁，谁就是主）；两边用不同的 `WALL_TOKEN`；备用实例保持轮询关闭；如果发码，把 `codes.json` 拆成两份，避免两边发出同一个码。
 
 `WALL_TOKEN` 保护除 webhook 和 `/assets` 外的所有路由。公开托管的页面不含兑换码。
