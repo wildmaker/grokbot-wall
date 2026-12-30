@@ -1,4 +1,4 @@
-// Produce two standalone pages. Only the wall can embed referral codes.
+// Only the desk's index.html can embed referral codes.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,10 +15,9 @@ function script(file) {
   return `<script>\n${js}\n</script>`;
 }
 
-let embedded = { A: [], B: [] };
-if (!noCodes) {
-  const codesFile = fs.existsSync(path.join(ROOT, 'data/codes.json')) ? 'data/codes.json' : 'data/codes.example.json';
-  embedded = JSON.parse(read(codesFile));
+function write(name, html) {
+  fs.writeFileSync(path.join(ROOT, `dist/${name}.html`), html);
+  console.log(`built dist/${name}.html (${(html.length / 1024).toFixed(0)} KB)${noCodes || name !== 'index' ? ' without codes' : ''}`);
 }
 
 fs.mkdirSync(path.join(ROOT, 'dist'), { recursive: true });
@@ -31,9 +30,11 @@ for (const name of ['index', 'play']) {
     .replace('<!--AVATAR-->', () => script('src/avatar.js'))
     .replace(/<script src="([^"]+)" data-inline><\/script>/g, (_, src) => script('src/' + src));
   if (name === 'index') {
-    if (noCodes) html = html.replace('<head>', '<head>\n<!--public-game-wall-->');
-    html = html.replace('/*@codes*/null', () => JSON.stringify(embedded).replaceAll('<', '\\u003c'));
+    const wall = codes => html.replace('/*@codes*/null', () => JSON.stringify(codes).replaceAll('<', '\\u003c'));
+    const empty = wall({ A: [], B: [] });
+    write('game', empty);
+    const codesFile = fs.existsSync(path.join(ROOT, 'data/codes.json')) ? 'data/codes.json' : 'data/codes.example.json';
+    html = noCodes ? empty : wall(JSON.parse(read(codesFile)));
   }
-  fs.writeFileSync(path.join(ROOT, `dist/${name}.html`), html);
-  console.log(`built dist/${name}.html (${(html.length / 1024).toFixed(0)} KB)${noCodes || name === 'play' ? ' without codes' : ''}`);
+  write(name, html);
 }

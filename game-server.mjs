@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
+import { isIPv4 } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
@@ -8,24 +9,31 @@ import QRCode from 'qrcode';
 import { CheckinStore, error } from './server/checkin-store.mjs';
 import { GameEngine } from './server/game-engine.mjs';
 
+const privateIp = ip => isIPv4(ip) && /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(ip);
+
 function localIp() {
-  const ips = Object.values(networkInterfaces()).flat().filter(n => n.family === 'IPv4' && !n.internal).map(n => n.address);
-  return ips.find(ip => /^192\.168\./.test(ip)) ||
-    ips.find(ip => /^(10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip)) || ips[0] || '127.0.0.1';
+  const ips = Object.values(networkInterfaces()).flat().map(n => n.address).filter(privateIp);
+  return ips.find(ip => ip.startsWith('192.168.')) || ips.find(ip => !ip.startsWith('169.254.')) || ips[0] || '127.0.0.1';
 }
 
-function baseUrl(value) {
+export function lanOrigin(value) {
   if (!value) return '';
-  const url = new URL(value);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/') {
-    throw new Error('Game URLs must be HTTP(S) origins without credentials, paths, queries or fragments.');
+  const url = URL.parse(value);
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+      url.search || url.hash || url.pathname !== '/' ||
+      !(privateIp(url.hostname) || url.hostname.endsWith('.local') || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
+    throw new Error('LAN_GAME_URL must be a local HTTP(S) origin.');
   }
   return url.origin;
 }
 
-function canSync(req, token) {
-  if (token) return req.headers.authorization === 'Bearer ' + token;
-  // In development do not trust a loopback reverse proxy or a cross-origin web page.
+function isLanRequest(req) {
+  const ip = req.socket.remoteAddress?.replace(/^::ffff:/, '');
+  return privateIp(ip) || ip === '127.0.0.1' || ip === '::1' || /^f[cd][\da-f]{2}:|^fe[89ab][\da-f]:/i.test(ip);
+}
+
+function canSync(req) {
+  // Only the desk and poller on this machine may write check-ins.
   const local = ['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(req.socket.remoteAddress);
   return local && !req.headers.origin && !req.headers.forwarded && !req.headers['x-real-ip'] &&
     !req.headers['x-forwarded-for'] && !req.headers['x-forwarded-host'] &&
@@ -85,6 +93,17 @@ function attachSockets(io, game, store, wallToken) {
       ack({ ok: true, id: player.id, name: player.name, resumeToken: player.token });
       socket.emit('self', game.self(player));
     });
+    socket.on('player:leave', (data, ack) => {
+      if (typeof data === 'function') ack = data;
+      // When leaving offline, the buffered event arrives on a fresh socket.
+      const leaving = owns() ? player : data?.resumeToken && store.byToken(data.resumeToken);
+      if (leaving && (!leaving.socket || leaving.socket === socket)) {
+        game.players.delete(leaving.id);
+        player = null;
+        lastJoin = -Infinity;
+      }
+      if (typeof ack === 'function') ack({ ok: true });
+    });
     socket.on('input', data => { if (owns()) game.input(player, data); });
     socket.on('action', type => { if (owns()) game.action(player, type); });
     socket.on('latency', ack => { if (typeof ack === 'function') ack(); });
@@ -92,10 +111,9 @@ function attachSockets(io, game, store, wallToken) {
   });
 }
 
-export function createGameServer({ port = 3100, publicUrl = '', lanUrl = '', syncToken = '', wallToken = '' } = {}) {
+export function createGameServer({ port = 3100, lanUrl = '', wallToken = '' } = {}) {
   const game = new GameEngine(), lanIp = localIp(), started = performance.now();
-  publicUrl = baseUrl(publicUrl);
-  lanUrl = baseUrl(lanUrl);
+  lanUrl = lanOrigin(lanUrl);
   let qr, qrBase;
   const samples = new Float64Array(300);
   let ticks = 0;
@@ -103,17 +121,18 @@ export function createGameServer({ port = 3100, publicUrl = '', lanUrl = '', syn
   const server = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('Cache-Control', 'no-store');
     const json = (status, data) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(data));
     };
+    if (!isLanRequest(req)) return json(403, { error: 'LAN only' });
     const path = req.url.split('?')[0];
     try {
       if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
       if (req.method === 'POST' && path === '/api/checkins/sync') {
-        if (!canSync(req, syncToken)) return json(401, error('UNAUTHORIZED', 'Sync authorization required'));
+        if (!canSync(req)) return json(401, error('UNAUTHORIZED', 'Local check-in requests only'));
         let body;
         try { body = await readBody(req); }
         catch (e) { return json(e instanceof RangeError ? 413 : 400, error('INVALID', 'Invalid JSON or body over 512 KiB')); }
@@ -128,25 +147,24 @@ export function createGameServer({ port = 3100, publicUrl = '', lanUrl = '', syn
           tickP95Ms: +(values[Math.ceil(values.length * .95) - 1] || 0).toFixed(3),
           players: game.players.size, online: game.online, bullets: game.count, uptimeSec: Math.floor((performance.now() - started) / 1000) });
       }
-      if (path === '/api/game-server') return json(200, { gameServerUrl: '' });
+      if (path === '/api/game-server') return json(200, {});
       if (path === '/api/checkins/summary') return json(200, store.summary());
       if (path === '/api/game/config') {
         const actualPort = server.address()?.port || port;
         const lan = lanUrl || 'http://' + lanIp + ':' + actualPort;
-        const recommendedUrl = lanUrl || publicUrl || lan;
-        if (qrBase !== recommendedUrl) {
-          qrBase = recommendedUrl;
-          qr = QRCode.toDataURL(recommendedUrl + '/play', { margin: 4, width: 384, errorCorrectionLevel: 'M' });
+        if (qrBase !== lan) {
+          qrBase = lan;
+          qr = QRCode.toDataURL(lan + '/play', { margin: 4, width: 384, errorCorrectionLevel: 'M' });
         }
-        return json(200, { publicUrl, lanUrl: lan, recommendedUrl, qrDataUrl: await qr, lanIp,
+        return json(200, { lanUrl: lan, qrDataUrl: await qr, lanIp,
           port: actualPort, activePlayers: game.online, syncedCheckins: store.records.size });
       }
       if (path === '/' || path === '/play') {
         let page;
-        try { page = readFileSync(new URL(path === '/' ? './dist/index.html' : './dist/play.html', import.meta.url)); }
+        try { page = readFileSync(new URL(path === '/' ? './dist/game.html' : './dist/play.html', import.meta.url)); }
         catch { /* Show the build command on an unbuilt checkout. */ }
-        if (!page || (path === '/' && !page.includes('<!--public-game-wall-->'))) {
-          return json(503, { error: 'Run npm run build -- --no-codes before serving the game.' });
+        if (!page) {
+          return json(503, { error: 'Run npm run build before serving the game.' });
         }
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         return res.end(page);
@@ -156,7 +174,10 @@ export function createGameServer({ port = 3100, publicUrl = '', lanUrl = '', syn
       return json(500, { error: 'Game service unavailable' });
     }
   });
-  const io = new Server(server, { cors: { origin: '*' }, maxHttpBufferSize: 8192, serveClient: false });
+  const io = new Server(server, {
+    cors: { origin: '*' }, maxHttpBufferSize: 8192, serveClient: false,
+    allowRequest: (req, done) => done(null, isLanRequest(req)),
+  });
   server.io = io;
   const store = new CheckinStore(game, data => io.to('walls').emit('arrival', data));
   attachSockets(io, game, store, wallToken);
@@ -186,11 +207,9 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   let env = {};
   try { env = parseEnv(readFileSync(new URL('./.env', import.meta.url), 'utf8')); }
   catch (e) { if (e.code !== 'ENOENT') throw e; }
-  const { GAME_PORT, PUBLIC_GAME_URL, LAN_GAME_URL, GAME_SYNC_TOKEN, GAME_WALL_TOKEN } = { ...env, ...process.env };
+  const { GAME_PORT, LAN_GAME_URL, GAME_WALL_TOKEN } = { ...env, ...process.env };
   const port = Number(GAME_PORT || 3100);
-  if (!GAME_SYNC_TOKEN) console.warn('GAME_SYNC_TOKEN 未配置，仅允许本机回环开发同步。公网部署前请设置此变量。');
   if (!GAME_WALL_TOKEN) console.warn('GAME_WALL_TOKEN 未配置，所有大屏均可执行演示与重置。');
-  const server = createGameServer({ port, publicUrl: PUBLIC_GAME_URL, lanUrl: LAN_GAME_URL,
-    syncToken: GAME_SYNC_TOKEN, wallToken: GAME_WALL_TOKEN });
+  const server = createGameServer({ port, lanUrl: LAN_GAME_URL, wallToken: GAME_WALL_TOKEN });
   server.listen(port, () => console.log('Grok Build · http://localhost:' + server.address().port + '/?mode=game'));
 }

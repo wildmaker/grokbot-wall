@@ -1,6 +1,6 @@
 # Grok Build · 武汉黑客松签到欢迎墙
 
-Luma 签到后，中央的 3D ASCII Grok Build 标志会短暂脉冲。下方打印签到命令，字符解码成姓名，最后显示 `BUILD SUCCEEDED`。兑换码邮件默认关闭。
+Luma 签到后，左侧的 3D ASCII Grok Build 标志会短暂脉冲。下方打印签到命令，字符解码成姓名，最后显示 `BUILD SUCCEEDED`。兑换码邮件默认关闭。
 
 离线预览可运行 `npm run build -- --no-codes`，用浏览器直接打开 `dist/index.html`，按空格模拟签到。这种构建不读取兑换码文件，直接打开文件也不会启动 Luma 服务。
 
@@ -117,7 +117,7 @@ LUMA_POLL_ON_START=0                           # 默认 0：每次启动轮询�
 - 依赖：`npm install` 装好的 `playwright-core` + 本机 Chrome（不是 Playwright 自带的 Chromium）。
 - 脚本控制本机 Chrome（登录保存在 `data/luma-browser-profile/`，已被 Git 忽略），在 Luma 页面内调用组织者后台的签到名单接口，有新签到就 POST 到 `/allocate`。
 - 欢迎墙页面不能直接请求 Luma：浏览器跨域会被拦，也带不上你的登录。所以必须由脚本代劳。
-- 这是 Luma 未公开的接口，Luma 改版可能失效。也支持官方 `LUMA_API_KEY`（见 `.env.example`），本仓库默认按无 key、靠本机登录会话来用。
+- 这是 Luma 未公开的接口，Luma 改版可能失效。也支持 `LUMA_API_KEY`（见 `.env.example`），本仓库默认按无 key、靠本机登录会话来用。
 - 开关由服务控制：控制台关闭轮询时，脚本不会向 Luma 发请求。
 - 常用命令：
 
@@ -132,62 +132,27 @@ npm run checkins:login    # 登录 Luma，保存会话
 
 右下角 **设置** 按钮（或按 `D`）：搜索来宾、查看兑换码和二维码、重发邮件、收回兑换码、手动签到（`M`）、导出 CSV（`Shift+E`）、设置（活动链接、发码模式、轮询间隔），顶部的 **重置** 按钮清空名单并重新读取一次 Luma 已签到名单。
 
-## 混合部署架构指南
+## 局域网游戏
 
-现场电脑运行签到台和 Luma 轮询。游戏服只接收已签到者的邮箱、展示名和签到时间。大屏和手机通过 Socket.IO 连接同一个游戏进程。签到台的兑换码、Luma 会话、邮箱服务密钥和本地名单文件均留在现场。
+签到台、Luma 轮询和游戏服在同一台电脑运行。大屏和手机连接同一个游戏进程。游戏服只收已签到者的邮箱、展示名和签到时间，游戏页与手柄页均不含兑换码。
 
-### 1. 准备游戏服
-
-本机试运行时，在已安装依赖的仓库执行以下命令。公开大屏必须使用 `--no-codes` 构建，游戏服会检查这个标记。两个进程共用仓库时，用 `npm run serve` 启动签到台，避免 `npm start` 重新生成含兑换码的页面。
+### 启动与加入
 
 ```sh
-npm run build -- --no-codes
-npm run game-server
+npm run build
+npm run game-server   # 终端 1
+npm run serve         # 终端 2
+npm run checkins:on   # 终端 3，首次使用先运行 npm run checkins:login
 ```
 
-打开 `http://localhost:3100/?mode=game` 查看竞技场。用手机扫二维码或访问游戏服的 `/play`。默认端口为 3100。纯静态文件可用于预览默认签到动画，多人游戏需要运行中的游戏服。
+- 直接打开 `http://localhost:3100/?mode=game` 查看竞技场。也可打开签到台 `http://localhost:8787/`，按 D 开启轮询，按 G 往返签到墙和游戏。已设置访问密钥时，签到台地址加 `?key=<WALL_TOKEN>`。如需限制模拟签到与重置波次，设置 `GAME_WALL_TOKEN`，大屏地址末尾加 `#wallToken=<GAME_WALL_TOKEN>`。
+- 手机和主机需在可互访的同一局域网，防火墙需放行游戏端口。默认二维码指向本机局域网 IP 和游戏服监听端口下的 `/play`。有多张网卡或使用端口转发时，可指定 `LAN_GAME_URL`。例如游戏进程监听 `GAME_PORT=4190`，局域网转发端口为 4191 时，填写 `LAN_GAME_URL=http://192.168.0.198:4191`。该地址必须通往同一游戏进程。
+- 新签到会自动生成角色。扫码用报名邮箱认领，或输入昵称匿名加入。无邮箱的手动签到请走匿名入口。A 冲刺、按住 B 慢移、X 发气泡、Y 淘汰后复活。点「换名字」退出角色，可换昵称、改邮箱或再次认领原角色。
 
-公网部署时，在服务器上构建独立镜像。以下命令从部署环境传入两个独立随机密钥。先用密钥管理工具设置它们，勿把包含 Luma 密钥的本地 `.env` 整份交给容器。
+### 同步与检查
 
-```sh
-: "${GAME_SYNC_TOKEN:?请先设置同步密钥}" "${GAME_WALL_TOKEN:?请先设置大屏控制密钥}"
-docker build -f Dockerfile.game-server -t grok-build-game .
-docker run -d --name grok-build-game --restart unless-stopped \
-  -p 127.0.0.1:3100:3100 -e GAME_SYNC_TOKEN -e GAME_WALL_TOKEN \
-  -e PUBLIC_GAME_URL=https://game.example.org grok-build-game
-```
-
-将示例域名替换成你的域名。HTTPS 反向代理将整个域名转发到 `http://127.0.0.1:3100`，为 `/socket.io/` 启用 WebSocket Upgrade。单场活动运行一个游戏进程。游戏状态和邮箱白名单保存在内存中，重启后需要补同步。公网务必配置 `GAME_SYNC_TOKEN`，未设置时同步接口只接受本机开发请求，反向代理可能使外部流量看起来来自本机。建议同时设置 `GAME_WALL_TOKEN` 限制模拟签到和重置波次。
-
-### 2. 在现场电脑连接游戏服
-
-保留本场的 `LUMA_EVENT_URL` 和 `WALL_TOKEN`，在本地 `.env` 增加以下配置。所有游戏地址只填协议、主机和可选端口，地址中不要放密码、路径或查询参数。
-
-```dotenv
-WALL_URL=http://127.0.0.1:8787
-GAME_SERVER_URL=https://game.example.org
-GAME_SYNC_TOKEN=<与游戏服相同的同步密钥>
-```
-
-```sh
-npm run build -- --no-codes
-npm run serve          # 终端 1
-npm run checkins:on    # 终端 2，首次使用先运行 npm run checkins:login
-```
-
-1. 打开 `http://localhost:8787/?key=<WALL_TOKEN>#wallToken=<GAME_WALL_TOKEN>`，按 D 开启轮询。未启用对应保护时可省略该参数。切勿把同步密钥填到浏览器中。
-2. 按 G 往返默认签到墙和游戏，或打开 `/?mode=game&key=<WALL_TOKEN>#wallToken=<GAME_WALL_TOKEN>` 直接进入。大屏自动读取本地 `/api/game-server`，可用 `&gameServer=https%3A%2F%2Fgame.example.org` 临时指定连接地址。该参数只影响这块大屏。
-3. 新签到会自动投放像素小人。手机扫码后用报名邮箱认领，也可以匿名加入。无邮箱的手动签到只保留在本地，此时请走匿名入口。游戏中 A 冲刺、按住 B 慢移、X 发气泡、Y 淘汰后复活。
-
-### 3. 局域网优先与现场检查
-
-在现场电脑运行游戏服，可将 `GAME_SERVER_URL` 设为 `http://127.0.0.1:3100`（签到台和大屏均在该电脑），将 `LAN_GAME_URL` 设为手机可以访问的地址，如 `http://192.168.1.20:3100`。其他电脑上的大屏也应使用可达的局域网地址。确认手机和主机在同一网络、无线客户端可互访且防火墙允许 3100 端口。局域网 HTTP 适合可信网络彩排，正式收集邮箱建议使用 HTTPS。
-
-二维码依次选择显式 `LAN_GAME_URL`、`PUBLIC_GAME_URL`、自动探测的局域网地址，指向对应的 `/play`。云端部署通常留空 `LAN_GAME_URL`。仅当局域网地址也能通往**同一进程**时才设置它。两台独立运行的游戏服不会共享战局。
-
-- 游戏服 `GET /health` 查看模拟耗时和玩家数，`GET /api/game/config` 核对二维码入口，`GET /api/checkins/summary` 查看脱敏统计。
-- 本地签到台 `GET /api/game-sync-status` 返回本进程的开关、待发人数和最近一次结果。轮询脚本也独立推送，结果见该终端的 `[game-sync]` 日志。游戏服按邮箱去重。每批超时 3 秒，失败后再试两次，本地签到照常进行。留空 `GAME_SERVER_URL` 可关闭同步。
-- 首次轮询只建基线。游戏服重启、漏同步或需要补发已有名单时，可向本地签到台发送下方请求，重发已保存的签到记录并让正在运行的轮询脚本从 Luma 补齐。此操作保留本地记录。切换活动时也应更换或重启游戏进程，清除上一场的名单。
+- 签到台和轮询进程只向 `127.0.0.1:<GAME_PORT>` 同步。默认游戏端口为 3100。每批超时 3 秒，失败后再试两次，签到照常进行。游戏服按邮箱去重，`GET /health` 可查看模拟耗时和玩家数，`GET /api/game/config` 可核对二维码入口，`GET /api/checkins/summary` 可查看脱敏统计。
+- 首次轮询只建基线。游戏服重启后内存中的名单会清空，可向签到台发送下方请求来检查同步状态、重发已有签到并让运行中的轮询脚本从 Luma 补齐。切换活动时需重启游戏服。
 
 ```sh
 # 已设置 WALL_TOKEN 时，先将它导出到当前终端环境
@@ -195,9 +160,9 @@ curl -H "x-wall-key: $WALL_TOKEN" http://127.0.0.1:8787/api/game-sync-status
 curl -X POST -H "x-wall-key: $WALL_TOKEN" http://127.0.0.1:8787/resync
 ```
 
-### 4. 彩排百人并发
+### 彩排百人并发
 
-使用独立的本地游戏服运行 `npm run loadtest`。默认连接 `http://127.0.0.1:<GAME_PORT>`，也可用 `npm run loadtest -- https://game-test.example.org` 指向受信任的测试服，脚本会将本地配置的同步密钥发送到该地址。它会写入 50 条测试签到并连接 100 位玩家，持续 6 秒。报告包含加入数、掉线数、快照数、个人状态包数及模拟耗时。测试后重启该游戏服以清除测试名单，勿在正式战局运行。
+在独立测试战局的主机上运行 `npm run loadtest`，默认连接 `http://127.0.0.1:<GAME_PORT>`。要验证局域网转发，可在同一台主机运行 `GAME_PORT=4190 npm run loadtest -- http://192.168.0.198:4191`。签到注入仍走回环 4190，手柄连接走指定地址。脚本写入 50 条测试签到并连接 100 位玩家，持续 6 秒。报告包含加入数、掉线数、快照数、个人状态包数及模拟耗时。测试后重启游戏服以清除测试名单，勿在正式战局运行。
 
 无法监听端口时，Node.js 22.6+ 可运行 `npm run loadtest -- --in-memory`。这会启动独立的临时战局，100 个 Socket.IO 客户端通过内存流完成 HTTP 握手、WebSocket 升级和收发。结果只反映同进程内的协议与模拟性能，现场网络延迟需另行测试。
 
@@ -245,11 +210,11 @@ src/play.html            横屏虚拟手柄
 game-server.mjs          权威游戏服和游戏静态页
 game-sync.mjs            签到台与轮询脚本共用的异步推送
 scripts/loadtest-100.mjs 百人压测
-assets/brand/            官方 SVG，构建内联白色图形标和字标，运行时挤出图形标路径
+assets/brand/            Grok Build SVG，构建内联白色图形标和字标，运行时挤出图形标路径
 serve.mjs                服务：静态页、名单、发码、邮件队列、webhook
 luma-checkin-poller.mjs  组织者电脑上的 Luma 轮询脚本
 luma-event.mjs           把 Luma 链接/slug 解析成活动 id 和标题
-build.mjs                构建 → dist/index.html 和 dist/play.html（--no-codes 生成不含码的公开版）
+build.mjs                构建 → dist/index.html、dist/game.html、dist/play.html（只有 index 可嵌码）
 tunnel.mjs, hook-relay.mjs  笔记本模式：cloudflared 临时隧道 + 仅暴露 webhook
 data/                    codes.json、state.json、check-in-cache.json、archive/
 ```

@@ -52,11 +52,15 @@ export class CheckinStore {
       recentNames: recent.slice(0, 8).map(r => r.name) };
   }
 
+  byToken(token) {
+    return [...this.game.players.values()].find(p => p.token === token);
+  }
+
   join(socket, data) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) return error('INVALID', '请重新加入。');
     let p;
     if (data.resumeToken) {
-      p = [...this.game.players.values()].find(p => p.token === data.resumeToken);
+      p = this.byToken(data.resumeToken);
       if (!p) return error('SESSION_EXPIRED', '连接已过期，请重新加入。');
     } else if (data.email) {
       const email = normalizeEmail(data.email);

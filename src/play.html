@@ -79,6 +79,11 @@ header {
 #link { margin-left: auto; display: flex; align-items: center; gap: 9px; white-space: nowrap; color: var(--green); font-size: 13px; }
 #link::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px currentColor; }
 #ping { font: 13px var(--mono); color: #c5cbd1; white-space: nowrap; }
+#leave {
+  flex: none; min-height: 44px; margin-block: -5px; padding: 0 15px; border-radius: 10px;
+  border: 1px solid #66705c; background: #20271d; color: var(--green); font-size: 14px; font-weight: 600;
+}
+#leave:active { background: #34402d; }
 .deck { flex: 1; display: grid; grid-template-columns: 42% 16% 42%; place-items: center; min-height: 0;
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 #stick, .cluster { position: relative; width: var(--unit); height: var(--unit); }
@@ -124,6 +129,15 @@ header {
 .guide strong { display: block; font-size: clamp(14px, 2.2vw, 21px); letter-spacing: -.04em; color: #dce1e3; margin: 17px 0 3px; white-space: nowrap; }
 #hint { font-size: 12px; white-space: nowrap; color: var(--muted); }
 #pad.hit .guide { color: #ff3847; }
+@media (prefers-reduced-motion: no-preference) {
+  #pad.hit .deck { animation: impact 180ms ease-out; }
+  @keyframes impact {
+    15% { transform: translate(-3px, 1px); }
+    40% { transform: translate(3px, -1px); }
+    65% { transform: translate(-2px, 0); }
+    85% { transform: translate(1px, 0); }
+  }
+}
 #pad.out .guide, #pad.offline .guide { color: #484d50; }
 #pad.out #hint { color: #ffda63; }
 .key {
@@ -164,6 +178,10 @@ header {
   #name { font-size: 14px; }
   #lives { font-size: 16px; letter-spacing: 0; }
   #avatar { width: 28px; height: 28px; }
+  #leave { padding: 0 10px; font-size: 13px; }
+}
+@media (max-width: 440px) {
+  #ping { display: none; }
 }
 @media (orientation: portrait) {
   #pad { --unit: min(63vw, 36vh, 330px); }
@@ -218,6 +236,7 @@ header {
     <strong id="name"></strong>
     <div id="lives">♥♥♥<span></span></div>
     <span id="link" role="status"></span><span id="ping">– ms</span>
+    <button id="leave" type="button">← 换名字</button>
   </header>
   <div class="deck">
     <div id="stick" aria-label="摇杆移动">
@@ -257,24 +276,20 @@ header {
     $('notice').textContent = text;
     $('notice').classList.toggle('warn', warn);
   }
-  const target = new URLSearchParams(location.search).get('gameServer') || location.origin;
-  let server;
-  try {
-    server = new URL(target);
-    if (!/^https?:$/.test(server.protocol) || server.username || server.password) throw new Error();
-  } catch {
+  if (!/^https?:$/.test(location.protocol)) {
     notify('请扫描大屏上的二维码，重新打开手柄。', true);
     return;
   }
-  const host = server.hostname;
-  const local = host === 'localhost' || host.endsWith('.local') || host === '[::1]' ||
-    /^\[f([cd]|e[89ab])/.test(host) || (/^\d+\.\d+\.\d+\.\d+$/.test(host) &&
-      /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(host));
-  const network = local ? '局域网' : '公网';
   // Prefer a direct WebSocket, while still allowing long polling behind a proxy.
-  const socket = io(server.origin, { transports: ['websocket', 'polling'], tryAllTransports: true });
-  const storageKey = 'grok-build:controller:' + server.origin;
-  let resumeToken = '', ready = false, joining = false, lives = 3, hitTimer;
+  const socket = io(location.origin, { transports: ['websocket', 'polling'], tryAllTransports: true });
+  const storageKey = 'grok-build:controller:' + location.origin;
+  let resumeToken = '', pendingLeave = '', ready = false, joining = false, playerId;
+  let lives, hitTimer, bossState, lastWarning = -Infinity;
+  function vibrate(pattern) {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
+    } catch { /* Some browsers expose vibration but block it by policy. */ }
+  }
   try { resumeToken = sessionStorage.getItem(storageKey) || ''; } catch {}
   const errors = {
     NOT_SYNCED: '签到尚未同步，请稍后重试，或直接匿名进入。',
@@ -295,6 +310,27 @@ header {
       else sessionStorage.removeItem(storageKey);
     } catch {}
   }
+  // Keep a dropped leave request in memory only. Send it before any new join.
+  function sendLeave() {
+    if (!socket.connected || !pendingLeave) return;
+    const token = pendingLeave;
+    socket.emit('player:leave', { resumeToken: token }, () => {
+      if (pendingLeave === token) pendingLeave = '';
+    });
+  }
+  $('leave').onclick = () => {
+    pendingLeave = resumeToken;
+    saveToken('');
+    ready = false;
+    setBusy(false);
+    releaseAll();
+    sendLeave();
+    clearTimeout(hitTimer);
+    pad.classList.remove('out', 'hit', 'offline');
+    pad.hidden = true;
+    lobby.hidden = false;
+    notify(socket.connected ? '可修改邮箱或昵称，重新加入' : '正在重连，连接后可重新加入…');
+  };
   function join(credentials) {
     if (joining || ready) return;
     if (!socket.connected) {
@@ -305,6 +341,8 @@ header {
     setBusy(true);
     notify(credentials.resumeToken ? '恢复手柄中…' : '正在加入…');
     socket.timeout(5000).emit('player:join', credentials, (err, result) => {
+      // The player may have left while the reconnect handshake was in flight.
+      if (credentials.resumeToken && credentials.resumeToken !== resumeToken) return;
       setBusy(false);
       if (err) {
         if (socket.connected) {
@@ -322,14 +360,15 @@ header {
         return;
       }
       saveToken(result.resumeToken);
+      playerId = result.id;
+      lives = bossState = undefined;
       ready = true;
       document.activeElement?.blur();
-      $('email').value = '';
       $('name').textContent = result.name;
       const ctx = $('avatar').getContext('2d');
       ctx.clearRect(0, 0, 80, 80);
       drawAvatar(ctx, result.id, 40, 40, 76);
-      $('link').textContent = network;
+      $('link').textContent = '局域网';
       pad.classList.remove('offline');
       lobby.hidden = true;
       pad.hidden = false;
@@ -343,8 +382,9 @@ header {
   };
   $('continue').onclick = () => { $('rotate').hidden = true; };
   socket.on('connect', () => {
+    sendLeave();
     if (resumeToken) join({ resumeToken });
-    else notify(network + '已连接 · 签到后可用邮箱认领角色');
+    else notify('局域网已连接 · 签到后可用邮箱认领角色');
   });
   socket.on('connect_error', () => notify('暂时无法连接，请检查网络，正在重试…', true));
   socket.on('disconnect', reason => {
@@ -366,13 +406,22 @@ header {
   setInterval(measure, 2500);
 
   socket.on('self', state => {
-    if (!ready) return;
+    if (!ready || state.id !== playerId) return;
     if (state.name && $('name').textContent !== state.name) $('name').textContent = state.name;
     if (state.lives < lives) {
+      vibrate(state.lives ? [60, 40, 90] : [120, 50, 120]);
       pad.classList.add('hit');
       clearTimeout(hitTimer);
       hitTimer = setTimeout(() => pad.classList.remove('hit'), 440);
+    } else if (lives === 0 && state.lives > 0) {
+      vibrate([25, 30, 45]);
+    } else if (state.lives && state.bossState !== bossState &&
+        (state.bossState === 'aoe_charge' || state.bossState === 'ram_dash') &&
+        performance.now() - lastWarning >= 1800) {
+      lastWarning = performance.now();
+      vibrate([25, 35, 25]);
     }
+    bossState = state.bossState;
     if (lives !== state.lives) {
       lives = state.lives;
       $('lives').firstChild.nodeValue = '♥'.repeat(lives);
@@ -429,6 +478,7 @@ header {
   const held = new Map();
   function press(button) {
     if (!ready) return;
+    vibrate(15);
     if (button.id === 'focus') { input.focus = true; send(); }
     else if ((button.id === 'respawn') === (lives === 0)) {
       send();

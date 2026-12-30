@@ -292,8 +292,7 @@ function usage() {
     '  LUMA_CHECKIN_NOTIFY_WALL=0         Do not POST new guests to the wall',
     '  WALL_URL=http://127.0.0.1:8787     Wall server base URL',
     '  WALL_TOKEN=<token>                 Needed when the wall is protected',
-    '  GAME_SERVER_URL=<origin>           Push new check-ins to the game server',
-    '  GAME_SYNC_TOKEN=<token>            Bearer token for game sync',
+    '  GAME_PORT=<port>                   Local game server port (default 3100)',
   ].join('\n');
 }
 

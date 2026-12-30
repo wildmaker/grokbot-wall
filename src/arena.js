@@ -1,14 +1,15 @@
 // A wall and an optional keyboard player share one socket. The server alone
 // owns collisions, lives, cooldowns and the boss timeline.
 const arena = (() => {
-  const W = 1920, H = 1080, radius = .105 * H;
+  const W = 1920, H = 1080;
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const el = $('#arena'), layer = $('#arena-canvas'), ctx = layer.getContext('2d');
   const toggleButton = $('#game-mode'), joinButton = $('#game-join');
   const hints = $('#game-keys'), defaultHints = hints.textContent;
   const status = $('#game-status'), arrival = $('#game-arrival');
   const phase = $('#game-phase'), wave = $('#game-wave'), alive = $('#game-alive'), online = $('#game-online');
   const keys = new Set(), arrivals = new Map(), previousPlayers = new Map();
-  const idle = { x: .5, y: .46, state: 'fan', progress: 0 };
+  const idle = { x: .5, y: .46, radius: .34, state: 'fan', progress: 0 };
   const originalPeak = compMat.uniforms.uMarkPeak.value;
   const trails = [.27, .13].map(opacity => {
     const ghost = new THREE.Mesh(mark.geometry, new THREE.MeshBasicMaterial({
@@ -19,7 +20,7 @@ const arena = (() => {
     return ghost;
   });
   let socket, connection, timer, retry, pausedAt, joined, joining, resumeToken;
-  let latest, previous, received, noticeUntil, width, height;
+  let latest, previous, received, noticeUntil, width, height, impactAt = -1;
   const text = (node, value) => { if (node.textContent !== value) node.textContent = value; };
   const mix = (a, b, f) => a + (b - a) * f;
 
@@ -72,9 +73,7 @@ const arena = (() => {
 
   async function connect(signal) {
     status.textContent = '正在连接游戏服务…';
-    const local = location.protocol === 'file:';
-    let host = params.get('gameServer');
-    if (local && !host) {
+    if (location.protocol === 'file:') {
       status.textContent = '静态预览 · 运行 npm run game-server 后，打开 http://localhost:3100/?mode=game';
       return;
     }
@@ -84,26 +83,25 @@ const arena = (() => {
     signal.addEventListener('abort', cancel);
     try {
       // Only this same-origin discovery request can carry the desk key.
-      if (!host) {
-        const r = await api('/api/game-server', { signal: request.signal, cache: 'no-store' });
-        if (r.ok) host = (await r.json()).gameServerUrl;
-      }
-      const url = new URL(host || location.origin);
-      if (!/^https?:$/.test(url.protocol) || url.username || url.password) throw Error();
+      const r = await api('/api/game-server', { signal: request.signal, cache: 'no-store' });
+      if (!r.ok) throw Error();
+      const { gamePort } = await r.json();
+      const url = new URL(location.origin);
+      if (gamePort) url.port = gamePort;
       const base = url.origin;
       const response = await fetch(base + '/api/game/config', { signal: request.signal, cache: 'no-store' });
       if (!response.ok) throw Error();
       const config = await response.json();
       if (signal.aborted) return;
-      const target = config.recommendedUrl.replace(/\/$/, '') + '/play';
-      $('#game-route').textContent = config.recommendedUrl === config.lanUrl ? '局域网优先' : '公网地址';
+      const target = config.lanUrl + '/play';
+      $('#game-route').textContent = '局域网';
       $('#game-url').textContent = target;
       const wallToken = new URLSearchParams(location.hash.slice(1)).get('wallToken');
       socket = io(base, { auth: { wallToken }, transports: ['websocket', 'polling'], tryAllTransports: true });
       socket.on('connect', () => {
         status.textContent = '';
         socket.emit('wall:join');
-        $('#game-qr').src = config.qrDataUrl || qrDataUrl(target);
+        $('#game-qr').src = config.qrDataUrl;
         $('#game-card').hidden = false;
         joinButton.disabled = false;
         if (joined) join();
@@ -118,7 +116,7 @@ const arena = (() => {
       });
     } catch {
       if (signal.aborted) return;
-      status.textContent = '游戏服务未连接 · 请运行 npm run game-server 并配置 GAME_SERVER_URL，正在重试…';
+      status.textContent = '游戏服务未连接 · 请运行 npm run game-server，正在重试…';
       retry = setTimeout(() => connect(signal), 5000);
     } finally {
       clearTimeout(timeout);
@@ -141,6 +139,9 @@ const arena = (() => {
     previousPlayers.clear();
     if (previous) for (const p of previous.players) previousPlayers.set(p[0], p);
     const b = data.boss;
+    if (previous && previous.boss.state !== b.state && (b.state === 'aoe_fire' || b.state === 'ram_dash')) {
+      impactAt = received;
+    }
     const ram = b.state.startsWith('ram_');
     el.classList.toggle('alert', b.isRedAlert || b.state === 'ram_telegraph');
     text(phase, b.isRedAlert ? 'RED ALERT AOE' : ram ? 'CHARGE RAM' : b.state === 'spiral' ? 'SPIRAL' : 'NORMAL');
@@ -235,12 +236,13 @@ const arena = (() => {
   function bossArt(b, x, y, t) {
     const dash = b.state === 'ram_dash';
     const pulse = b.isRedAlert ? .5 + .5 * Math.sin(t * 19) : 0;
-    const tilt = dash ? Math.sign(b.toX - b.fromX) : 0;
-    const rad = pxToWorld(radius * height / H);
+    const hold = params.has('hold');
+    const phase = hold ? 0 : t * .44;
+    const tilt = dash && !hold ? Math.sign(b.toX - b.fromX) : 0;
+    const rad = pxToWorld(b.radius * height);
     const units = pxToWorld(height);
     mark.position.set((x - .5) * width / height * units, (.5 - y) * units, 0);
-    mark.scale.setScalar(rad * (1 + pulse * .1 + .02 * Math.sin(t * 3)));
-    mark.rotation.set(.16 * Math.sin(t), .38 * Math.sin(t * .9) + tilt * .38, -.28 * tilt + .04 * Math.sin(t));
+    poseMark(rad, phase, 0, tilt);
     key.position.set(mark.position.x + rad * 1.55 * Math.sin(t), mark.position.y + rad, 2.25);
     const u = compMat.uniforms;
     // Tint the shaded glyphs in display space so specular highlights stay
@@ -249,7 +251,8 @@ const arena = (() => {
     else u.uBossTint.value.set(.84, .94, 1);
     u.uSurface.value = .28 + pulse * .33;
     u.uShock.value.z = -1;
-    u.uShake.value.set(0, 0);
+    const shake = hold || reduceMotion.matches ? 0 : Math.max(0, 1 - (t - impactAt) / .18);
+    u.uShake.value.set(shake * .18 * Math.sin(t * 86), shake * .09 * Math.cos(t * 72));
     u.uFlash.value = 0;
     u.uTime.value = t;
     for (let i = 0; i < trails.length; i++) {
@@ -273,7 +276,7 @@ const arena = (() => {
   }
 
   function warning(b, x, y, t) {
-    const red = '#ff2a3c';
+    const red = '#ff2a3c', radius = b.radius * H;
     if (b.isRedAlert) {
       const r = b.ringRadius * H;
       const glow = ctx.createRadialGradient(x, y, radius * .45, x, y, radius * 2);
@@ -293,7 +296,10 @@ const arena = (() => {
       ctx.translate(b.fromX * W, b.fromY * H);
       ctx.rotate(Math.atan2(dy, dx));
       ctx.fillStyle = '#ff2a3c24';
-      ctx.fillRect(0, -radius, distance, radius * 2);
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, Math.PI / 2, 3 * Math.PI / 2);
+      ctx.arc(distance, 0, radius, -Math.PI / 2, Math.PI / 2);
+      ctx.fill();
       ctx.setLineDash([20, 12]);
       ctx.lineDashOffset = -t * 90;
       ctx.strokeStyle = red;

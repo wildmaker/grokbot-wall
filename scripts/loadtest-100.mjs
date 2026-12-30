@@ -3,21 +3,24 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 import { io } from 'socket.io-client';
+import { createGameServer, lanOrigin } from '../game-server.mjs';
 
 const CLIENTS = 100, SECONDS = 6, HZ = 15;
 
 // Use a dedicated test server. The fixture check-ins live for the lifetime of its process.
-export async function runLoadtest(url, { syncToken = process.env.GAME_SYNC_TOKEN || '', agent, request = fetch } = {}) {
-  const target = url.replace(/\/+$/, '');
+export async function runLoadtest(url, { gamePort = 3100, agent, request = fetch } = {}) {
+  const target = lanOrigin(url);
+  // A LAN proxy may expose a different port. Only send the fixtures to loopback.
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(target).hostname);
+  const syncBase = local ? target : 'http://127.0.0.1:' + Number(gamePort);
   const checkins = Array.from({ length: CLIENTS / 2 }, (_, i) => ({
     email: 'test-' + i + '@loadtest.invalid', name: 'Test ' + i, checkedInAt: new Date().toISOString(),
   }));
   const headers = { 'Content-Type': 'application/json' };
-  if (syncToken) headers.Authorization = 'Bearer ' + syncToken;
-  const sync = await request(target + '/api/checkins/sync', {
-    method: 'POST', headers, body: JSON.stringify({ checkins }), signal: AbortSignal.timeout(8000),
+  const sync = await request(syncBase + '/api/checkins/sync', {
+    method: 'POST', headers, redirect: 'error', body: JSON.stringify({ checkins }), signal: AbortSignal.timeout(8000),
   });
-  if (!sync.ok || !(await sync.json()).ok) throw new Error('压测签到同步失败 HTTP ' + sync.status + '，请检查 GAME_SYNC_TOKEN。');
+  if (!sync.ok || !(await sync.json()).ok) throw new Error('压测签到同步失败 HTTP ' + sync.status);
 
   const clients = [], errors = [], received = new Uint32Array(CLIENTS);
   let connected = 0, joined = 0, disconnected = 0, snapshots = 0, selfPackets = 0, inputs = 0;
@@ -75,12 +78,11 @@ export async function runLoadtest(url, { syncToken = process.env.GAME_SYNC_TOKEN
 
 async function main() {
   if (process.argv[2] === '--in-memory') {
-    const { createGameServer } = await import('../game-server.mjs');
     const { loopback } = await import('./in-memory-http.mjs');
     const server = createGameServer();
-    console.log('进程内 HTTP / WebSocket 压测，不含 TCP 和公网延迟');
+    console.log('进程内 HTTP / WebSocket 压测，不含 TCP 和无线网络延迟');
     try {
-      await runLoadtest('http://127.0.0.1:3100', { ...loopback(server), syncToken: '' });
+      await runLoadtest('http://127.0.0.1:3100', loopback(server));
     } finally {
       await server.io.close();
     }
@@ -89,9 +91,9 @@ async function main() {
   let env = {};
   try { env = parseEnv(readFileSync(new URL('../.env', import.meta.url), 'utf8')); }
   catch (e) { if (e.code !== 'ENOENT') throw e; }
-  const { GAME_PORT, GAME_SYNC_TOKEN } = { ...env, ...process.env };
+  const { GAME_PORT } = { ...env, ...process.env };
   const target = process.argv[2] || 'http://127.0.0.1:' + (GAME_PORT || 3100);
-  await runLoadtest(target, { syncToken: GAME_SYNC_TOKEN });
+  await runLoadtest(target, { gamePort: GAME_PORT || 3100 });
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

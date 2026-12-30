@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createGameSync } from '../game-sync.mjs';
 import { normalizeGuest, updateCache } from '../luma-checkin-poller.mjs';
 
-const origin = 'https://game.example.invalid';
+const origin = 'http://127.0.0.1:4190';
 const guest = { email: 'Builder@Example.invalid', username: '小明', checkedInAt: '2026-01-01T08:30:00.000Z' };
 
 async function waitForDelivery(sync) {
@@ -14,15 +14,12 @@ async function waitForDelivery(sync) {
   return sync.status().last;
 }
 
-test('unset or credential-bearing origins disable sync without revealing a URL', t => {
-  const fetch = t.mock.method(globalThis, 'fetch', () => new Response());
-  for (const url of ['', 'ftp://example.invalid', 'https://name:pass@game.example.invalid', origin + '?key=private']) {
-    const sync = createGameSync({ GAME_SERVER_URL: url });
-    sync.enqueue([guest]);
-    assert.equal(sync.gameServerUrl, '');
-    assert.deepEqual(sync.status(), { enabled: false, pending: 0, last: null });
+test('sync targets a numeric local port even without configuration', () => {
+  assert.equal(createGameSync({}).gamePort, 3100);
+  assert.equal(createGameSync({ GAME_PORT: '4190' }).gamePort, 4190);
+  for (const GAME_PORT of ['3100@external.invalid', '-1', '70000']) {
+    assert.throws(() => createGameSync({ GAME_PORT }), /GAME_PORT/);
   }
-  assert.equal(fetch.mock.callCount(), 0);
 });
 
 test('new Luma and manual records share a minimal, deduplicated payload and retry twice', async t => {
@@ -32,7 +29,7 @@ test('new Luma and manual records share a minimal, deduplicated payload and retr
     if (calls.length === 1) throw new Error('sensitive upstream error');
     return new Response('sensitive remote body', { status: calls.length === 2 ? 503 : 200 });
   });
-  const sync = createGameSync({ GAME_SERVER_URL: origin + '/', GAME_SYNC_TOKEN: 'test-token' });
+  const sync = createGameSync({ GAME_PORT: '4190' });
   const baseline = updateCache({ initialized: false, seen: [] }, []);
   const { newGuests } = updateCache(baseline.cache, [normalizeGuest({
     user_name: guest.username, user_email: guest.email, checked_in_at: guest.checkedInAt,
@@ -50,19 +47,19 @@ test('new Luma and manual records share a minimal, deduplicated payload and retr
     assert.equal(url, origin + '/api/checkins/sync');
     assert.equal(method, 'POST');
     assert.equal(redirect, 'error');
-    assert.equal(headers.authorization, 'Bearer test-token');
+    assert.deepEqual(headers, { 'content-type': 'application/json' });
     assert.deepEqual(JSON.parse(body), { checkins: [
       { email: 'builder@example.invalid', name: '小明', checkedInAt: guest.checkedInAt },
       { email: 'leo@example.invalid', name: 'Leo', checkedInAt: guest.checkedInAt },
     ] });
   }
-  assert.doesNotMatch(JSON.stringify(sync.status()), /test-token|@|sensitive|private/);
+  assert.doesNotMatch(JSON.stringify(sync.status()), /@|sensitive|private/);
 });
 
 test('delivery failures are bounded and do not prevent later sync', async t => {
   let count = 0;
   t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: ++count <= 3 ? 401 : 200 }));
-  const sync = createGameSync({ GAME_SERVER_URL: origin });
+  const sync = createGameSync({ GAME_PORT: '4190' });
   sync.enqueue([guest]);
   const failed = await waitForDelivery(sync);
   assert.equal(count, 3);

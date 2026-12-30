@@ -13,7 +13,6 @@
   #gl{display:block}
   #brand{position:absolute;top:3.8vh;left:2vw;max-width:30vw;pointer-events:none}
   #brand svg{display:block;width:min(18vh,24vw);height:auto}
-  #headline{margin-top:1em;color:#90949d;font-size:clamp(11px,1.45vh,24px);letter-spacing:.12em;text-transform:uppercase;overflow-wrap:anywhere}
   button{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--line);padding:6px 12px;cursor:pointer;letter-spacing:.04em;text-transform:uppercase;font-size:12px}
   button:hover{border-color:var(--accent);color:#fff}
   button.primary{background:var(--accent);border-color:var(--accent);color:#000;font-weight:600}
@@ -105,7 +104,7 @@
   body.desk-open #desk-corner{display:none}
   #game-mode{position:fixed;right:calc(2vw + 92px);bottom:5.5vh;z-index:7;color:var(--dim);background:#000;font-size:13px;line-height:1.2;padding:8px 12px}
   #game-mode:hover,#game-mode:focus-visible{color:#fff;border-color:#fff}
-  body.desk-open #game-mode,body.gaming #desk-corner,body.gaming #desk-open,body.gaming #headline{display:none}
+  body.desk-open #game-mode,body.gaming #desk-corner,body.gaming #desk-open{display:none}
   body.gaming #game-mode{right:2vw;bottom:2vh}
   body.gaming #brand{z-index:2;top:3vh}
   #arena{position:fixed;inset:0;pointer-events:none;--ice:#a9e6ff;--green:#bdff62;--red:#ff2a3c;--hud:clamp(12px,1.6vh,25px);font-size:var(--hud);font-variant-numeric:tabular-nums}
@@ -135,7 +134,7 @@
 <div id="mark-source" hidden><!--@logo-mark--></div>
 <div id="stage">
   <canvas id="gl"></canvas>
-  <div id="brand" aria-label="Grok Build"><!--@wordmark--><div id="headline"></div></div>
+  <div id="brand" aria-label="Grok Build"><!--@wordmark--></div>
 </div>
 
 <button id="desk-open" type="button" title="打开设置">
@@ -512,7 +511,7 @@ const canvas = $('#gl');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(DPR);
 let G = { cols: 0, rows: 0, cw: 0, ch: 0, W: 0, H: 0 };
-let glyphBuf, colorBuf, glyphTex, colorTex, atlasTex, rt;
+let glyphBuf, colorBuf, glyphTex, colorTex, atlasTex, rt, backdrop;
 const FINE = clamp(parseInt(params.get('fine')) || 2, 1, 4);   // smaller cells resolve the narrow strokes of the mark
 
 const RAMPS = { classic: RAMP, blocks: ' ·░▒▓█', dots: ' .·•●', short: ' .:-=+*#%@' };
@@ -527,6 +526,7 @@ function applyRamp(name) { compMat.uniforms.uRamp.value = rampTex[name]; compMat
 const compMat = new THREE.ShaderMaterial({
   uniforms: {
     uBossTint: { value: new THREE.Vector3(1, 1, 1) },
+    uBackdrop: { value: null }, uShowBackdrop: { value: false },
     uScene: { value: null }, uFineGrid: { value: new THREE.Vector2(2, 2) }, uGlyph: { value: null }, uColor: { value: null }, uAtlas: { value: null }, uAtlasGrid: { value: new THREE.Vector2(ATLAS_COLS, 8) }, uRamp: { value: rampTex.classic },
     uGrid: { value: new THREE.Vector2(1, 1) }, uTileInset: { value: new THREE.Vector2() }, uRampN: { value: RAMP.length }, uTime: { value: 0 }, uSurface: { value: 0.28 }, uFlash: { value: 0 }, uMarkPeak: { value: 1.0 },
     uShock: { value: new THREE.Vector3(-1, -1, -1) }, uShake: { value: new THREE.Vector2(0, 0) }, uShockCol: { value: new THREE.Color('#0B72E1') }, uCellAspect: { value: 1.67 },
@@ -534,7 +534,8 @@ const compMat = new THREE.ShaderMaterial({
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: `
     precision highp float;
-    uniform sampler2D uScene, uGlyph, uColor, uAtlas, uRamp;
+    uniform sampler2D uScene, uBackdrop, uGlyph, uColor, uAtlas, uRamp;
+    uniform bool uShowBackdrop;
     uniform vec2 uGrid, uFineGrid, uAtlasGrid, uTileInset; uniform float uRampN, uTime, uSurface, uFlash, uMarkPeak;
     uniform vec3 uShock, uShockCol, uBossTint; uniform vec2 uShake; uniform float uCellAspect;
     varying vec2 vUv;
@@ -563,11 +564,23 @@ const compMat = new THREE.ShaderMaterial({
         col = tc.rgb; inv = tc.a < 0.75 ? 1.0 : 0.0; fin = f;
       } else {
         vec4 surface = texture2D(uScene, vUv + uShake / uGrid - push);
-        vec3 ink = pow(texture2D(uScene, fuv - push).rgb, vec3(0.4545));
-        float level = max(max(ink.r, ink.g), ink.b) / uMarkPeak;
-        g = rampGlyph(level); fin = ff;
-        col = ink * 1.22 * surface.a;
-        wash = pow(surface.rgb, vec3(0.4545)) * uSurface * surface.a;
+        if (uShowBackdrop && surface.a < 0.5) {
+          // Backdrop letters use the original three fine glyphs per UI cell.
+          vec2 sub = gp * 3.0;
+          vec2 uv = (floor(sub) + 0.5) / (uGrid * 3.0);
+          vec3 ink = pow(texture2D(uBackdrop, uv - push).rgb, vec3(0.4545));
+          float lum = dot(ink, vec3(0.299, 0.587, 0.114));
+          g = rampGlyph(lum); fin = fract(sub);
+          col = ink / max(max(ink.r, ink.g), max(ink.b, 0.22));
+          col *= 0.45 + 0.55 * smoothstep(0.0, 0.55, lum);
+          wash = ink * 0.11;
+        } else {
+          vec3 ink = pow(texture2D(uScene, fuv - push).rgb, vec3(0.4545));
+          float level = max(max(ink.r, ink.g), ink.b) / uMarkPeak;
+          g = rampGlyph(level); fin = ff;
+          col = ink * 1.22 * surface.a;
+          wash = pow(surface.rgb, vec3(0.4545)) * uSurface * surface.a;
+        }
         if (amp > 0.2) {
           float h = hash21(fcell + floor(uTime * 24.0));
           if (h < amp) g = rampGlyph(h);
@@ -611,6 +624,9 @@ function layoutGrid() {
   colorTex.minFilter = colorTex.magFilter = THREE.NearestFilter;
   if (rt) rt.dispose();
   rt = new THREE.WebGLRenderTarget(cols * FINE * 3, rows * FINE * 3, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  backdrop?.dispose();
+  backdrop = new THREE.WebGLRenderTarget(cols * 6, rows * 6, { depthBuffer: false });
+  compMat.uniforms.uBackdrop.value = backdrop.texture;
   cam.aspect = G.W / G.H; cam.updateProjectionMatrix();
   // Keep particles small relative to the finer logo grid.
   pts.material.size = 2.6 * cam.position.z / (G.H * 0.5);
@@ -759,12 +775,33 @@ compMat.uniforms.uMarkPeak.value = Math.pow(Math.max(face.color.r, face.color.g,
 const styles = ['classic', 'short', 'blocks', 'dots', 'classic', 'blocks', 'dots', 'classic'];
 applyRamp(styles[Math.abs(parseInt(params.get('style')) || 0) % styles.length]);
 
-const headline = $('#headline');
-function setHeadline() {
-  const title = params.get('headline') || app.headline || app.eventName || EVENT_NAME;
-  const label = title === EVENT_NAME ? 'Hackathon / Wuhan' : title.replace(/Grok Bot/gi, 'Grok Build');
-  if (headline.textContent !== label) headline.textContent = label;
+// Render the drifting type separately so the mark occludes it, including in ASCII mode.
+const bgScene = new THREE.Scene();
+const HEAD_Z = -2.4;
+const headMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, depthWrite: false, color: accent().light });
+const headMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), headMat);
+headMesh.position.z = HEAD_Z;
+bgScene.add(headMesh);
+function setHeadline(text) {
+  const c = document.createElement('canvas');
+  const font = '800 180px -apple-system, "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+  const ctx = c.getContext('2d');
+  ctx.font = font;
+  const w = Math.ceil(ctx.measureText(text).width) + 120;
+  const scale = Math.min(1, renderer.capabilities.maxTextureSize / w);
+  c.width = Math.ceil(w * scale);
+  c.height = Math.ceil(260 * scale);
+  ctx.scale(scale, scale);
+  ctx.font = font;
+  ctx.fillStyle = '#fff';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 60, 136);
+  headMat.map = new THREE.CanvasTexture(c);
+  headMat.map.minFilter = THREE.LinearFilter;
+  const H = 1.05;
+  headMesh.scale.set(H * w / 260, H, 1);
 }
+setHeadline(params.get('headline')?.trim().toUpperCase() || 'GROK BUILD HACKATHON WUHAN · 2027.01.09 · 武汉黑客松');
 
 // particles
 const PN = 420;
@@ -816,17 +853,28 @@ function explode(clientX, clientY) {
 }
 canvas.addEventListener('pointerdown', e => { if (arena.active || !desk.hidden || !modal.hidden) return; explode(e.clientX, e.clientY); });
 
+// Both modes use the same extrusion, breathing scale and resting pose.
+function poseMark(rad, phase, pulse = 0, tilt = 0) {
+  mark.scale.setScalar(rad * (1 + 0.014 * Math.sin(phase * 1.6) + 0.05 * pulse));
+  mark.rotation.set(0.13 * Math.sin(phase * 2), 0.33 * Math.sin(phase) + 0.15 * pulse + 0.16 * tilt,
+    0.025 * Math.sin(phase) - 0.17 * tilt);
+}
+
 function updateWorld(t, dt, L) {
   if (arena.active) { arena.render(t); return; }
   const rad = pxToWorld(L.markRadPx);
   const phase = params.has('hold') ? 0 : t * 0.44;
   const pulse = celeb.active ? Math.sin(Math.PI * clamp((t - celeb.t0) / 1.15, 0, 1)) ** 2 : 0;
-  mark.position.copy(cellToWorld(G.cols / 2, L.markCy));
-  mark.scale.setScalar(rad * (1 + 0.014 * Math.sin(phase * 1.6) + 0.05 * pulse));
-  mark.rotation.set(0.13 * Math.sin(phase * 2), 0.33 * Math.sin(phase) + 0.15 * pulse, 0.025 * Math.sin(phase));
-  key.position.set(rad * 1.55 * Math.sin(phase * 1.5), mark.position.y + rad * 0.95, 2.25);
+  mark.position.copy(cellToWorld(L.markCx, L.markCy));
+  poseMark(rad, phase, pulse);
+  key.position.set(mark.position.x + rad * 1.55 * Math.sin(phase * 1.5), mark.position.y + rad * 0.95, 2.25);
   compMat.uniforms.uSurface.value = 0.33 + 0.09 * Math.cos(phase * 2) + 0.28 * pulse;
-  setHeadline();
+  const k = (cam.position.z - HEAD_Z) / cam.position.z;
+  const halfH = visH() / 2 * k, halfW = halfH * cam.aspect;
+  const span = 2 * halfW + headMesh.scale.x;
+  headMesh.position.x = span / 2 - ((t * 0.45) % span);
+  headMesh.position.y = halfH * 0.52 + Math.sin(t * 0.5) * 0.12;
+  headMesh.rotation.z = Math.sin(t * 0.3) * 0.02;
   updateParticles(dt);
   celeb.flash = Math.max(0, celeb.flash - dt * 3.0);
   compMat.uniforms.uFlash.value = celeb.flash;
@@ -846,7 +894,7 @@ function layout() {
   const bannerR = Math.max(1, rows - 15);
   return {
     inset, FW, feedC: cols - FW - inset + 1, feedR: 2, feedMax: Math.max(1, bannerR - 6),
-    markCy: bannerR * 0.52, markRadPx: Math.min(bannerR * ch * 0.35, cols * cw * 0.225),
+    markCx: cols * 0.34, markCy: rows * 0.46, markRadPx: Math.min(rows * ch * 0.34, cols * cw * 0.25),
     bannerR, bottomR: rows - 2,
   };
 }
@@ -948,7 +996,9 @@ const SCRAMBLE = '01{}[]/<>+*#%=';
 const SUCCESS = [182, 255, 72];
 function drawBanner(t, L) {
   const { cols } = G, r = L.bannerR;
-  const center = width => Math.floor((cols - width) / 2);
+  // Reserve the lower tip of the mark and place the compiler under the feed.
+  const leftEdge = Math.floor(cols * 0.46), available = cols - leftEdge - L.inset;
+  const center = width => leftEdge + Math.floor((available - width) / 2);
   const e = celeb.active;
   if (!e) {
     const prompt = '$ grok build --watch ';
@@ -964,7 +1014,7 @@ function drawBanner(t, L) {
   if (elapsed < 0.48) return;
 
   const name = publicName(e.name || (e.email ? e.email.split('@')[0] : 'Guest'));
-  const f = needsRaster(name) ? rasterName(name, cols - 8) : fitName(name, cols - 8);
+  const f = needsRaster(name) ? rasterName(name, available) : fitName(name, available);
   const w = f.raster ? f.w : bigWidth(f.text, f.wide), x = center(w);
   const h = f.raster ? f.rows.length : 5, y = r + (f.raster ? 1 : 2);
   const ink = mixRgb(BLACK, WHITE, fade);
@@ -988,7 +1038,9 @@ function drawBanner(t, L) {
     const mailed = app.email?.enabled && e.email && !['failed', 'skipped'].includes(e.mail?.status);
     status += !e.codes?.length ? '  ·  NO CREDITS LEFT' : mailed ? '  ·  CREDITS ON THE WAY' : '  ·  CREDITS RESERVED';
   }
-  const left = center(status.length + 2);
+  // The mode and desk buttons share this row, especially on 720p projectors.
+  const right = cols - L.inset - Math.ceil(220 / G.cw);
+  const left = Math.max(L.inset, Math.min(center(status.length + 2), right - status.length - 2));
   put(left, r + 10, '●', mixRgb(BLACK, SUCCESS, fade));
   put(left + 2, r + 10, status, mixRgb(BLACK, accent().rgb, fade));
 }
@@ -1016,9 +1068,17 @@ function frame() {
   try { drawUI(t, L); } catch (e) { if (!window.__uiErr) { window.__uiErr = 1; console.error('drawUI failed (the 3D scene keeps running):', e); } }   // a bad name must never freeze the whole wall
   if (atlasDirty) makeAtlas();
   glyphTex.needsUpdate = true; colorTex.needsUpdate = true;
-  if (RAW && !arena.active) { renderer.setRenderTarget(null); renderer.render(scene, cam); }
-  else {
-    renderer.setClearColor(0x000000, 0); renderer.setRenderTarget(rt); renderer.render(scene, cam);
+  if (RAW && !arena.active) {
+    renderer.setRenderTarget(null);
+    renderer.render(bgScene, cam);
+    renderer.autoClear = false;
+    renderer.render(scene, cam);
+    renderer.autoClear = true;
+  } else {
+    compMat.uniforms.uShowBackdrop.value = !arena.active;
+    renderer.setClearColor(0x000000, 0);
+    if (!arena.active) { renderer.setRenderTarget(backdrop); renderer.render(bgScene, cam); }
+    renderer.setRenderTarget(rt); renderer.render(scene, cam);
     renderer.setRenderTarget(null); renderer.render(compScene, compCam);
   }
   if (app.dirty && !desk.hidden) renderDesk();
@@ -1241,7 +1301,7 @@ function lumaCard() {
     reader = pAge > pLimit ? 'dead' : p.status;
     row(pAge > pLimit ? 'bad' : p.status === 'stopped' ? 'bad' : p.status === 'starting' ? 'warn' : 'ok', '轮询程序',
       pAge > pLimit ? `${secs(pAge)} 秒没有心跳 · 检查 npm run checkins:on 是否还在运行` : p.status === 'stopped' ? '已退出 · 重新运行 npm run checkins:on' : p.status === 'starting' ? '正在启动 / 打开 Chrome…' : `在线 · ${secs(pAge)} 秒前上报`);
-  } else if (app.serverPolls) row('ok', '轮询程序', '由服务器直接调用 Luma 官方 API');
+  } else if (app.serverPolls) row('ok', '轮询程序', '由服务器直接调用 Luma API');
   else row('bad', '轮询程序', '没有收到心跳 · 请运行 npm run checkins:on');
   if (on && p && reader !== 'dead' && reader !== 'stopped') {
     if (p.status === 'polling') row('ok', 'Luma 读取', `正常 · 签到名单读取成功`);
@@ -1276,7 +1336,7 @@ async function settingsModal() {
   let evOpts = '';
   if (app.luma) { try { const evs = await listEvents(); evOpts = evs.map(ev => `<option value="${esc(ev.id)}"${ev.id === app.eventId ? ' selected' : ''}>${esc(ev.name)} — ${new Date(ev.start_at).toLocaleString()}</option>`).join(''); } catch (e) { evOpts = `<option value="">无法列出活动：${esc(e.message)}</option>`; } }
   openModal(`<h3>设置</h3><div id="lc" class="lc"></div><form id="sf">
-    ${app.luma ? `<div class="field"><label>Luma 活动</label><select name="eventId"><option value="">自动（最近一场）</option>${evOpts}</select></div>` : `<div class="field"><label>Luma</label><div class="dk-empty">官方 API 轮询未开启（无 LUMA_API_KEY）。签到来自浏览器会话轮询：npm run checkins:on。</div></div>`}
+    ${app.luma ? `<div class="field"><label>Luma 活动</label><select name="eventId"><option value="">自动（最近一场）</option>${evOpts}</select></div>` : `<div class="field"><label>Luma</label><div class="dk-empty">Luma API 轮询未开启（无 LUMA_API_KEY）。签到来自浏览器会话轮询：npm run checkins:on。</div></div>`}
     ${app.server ? `<div class="field"><label>Luma 活动链接或 ID${app.event && app.event.name ? ` · 当前：${esc(app.event.name)}` : ''}</label><input name="eventRef" value="${esc(app.config.eventId || '')}" placeholder="https://luma.com/your-event" autocomplete="off" spellcheck="false"></div>` : ''}
     <div class="field"><label>发放 Credits</label><label class="dk-poll" for="sf-send" style="align-self:flex-start"><input id="sf-send" name="sendCodes" type="checkbox" role="switch"${app.config.sendCodes ? ' checked' : ''}><span class="dk-poll-track" aria-hidden="true"></span><span id="sf-send-label">${app.config.sendCodes ? '发放中' : '不发放'}</span></label></div>
     <div id="sf-credits"${app.config.sendCodes ? '' : ' hidden'}>

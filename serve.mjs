@@ -319,10 +319,12 @@ const server = http.createServer(async (req, res) => {
       if ((req.headers.accept || '').includes('text/html')) { res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<title>Grok Build</title><body style="background:#000;color:#8a8f9a;font:14px Menlo,monospace;padding:40px">● locked — open the wall with <code>?key=…</code></body>'); }
       return json(res, 401, { message: 'missing or wrong key' });
     }
-    if (url.pathname === '/api/game-server' && req.method === 'GET') return json(res, 200, { gameServerUrl: gameSync.gameServerUrl });
+    if (url.pathname === '/api/game-server' && req.method === 'GET') return json(res, 200, { gamePort: gameSync.gamePort });
     if (url.pathname === '/api/game-sync-status' && req.method === 'GET') return json(res, 200, gameSync.status());
-    if (url.pathname === '/play' && req.method === 'GET' && gameSync.gameServerUrl) {
-      res.writeHead(302, { location: gameSync.gameServerUrl + '/play', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' });
+    if (url.pathname === '/play' && req.method === 'GET') {
+      const target = new URL('/play', 'http://' + req.headers.host);
+      target.port = gameSync.gamePort;
+      res.writeHead(302, { location: target.href, 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' });
       return res.end();
     }
     if (url.pathname === '/guests') return json(res, 200, { guests: [...luma.guests.values()] });
