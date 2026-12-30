@@ -1,6 +1,8 @@
-# Grok Bot · 签到欢迎墙
+# Grok Build · 武汉黑客松签到欢迎墙
 
-Luma 活动签到后，大屏上的 ASCII Grok Bot 会按姓名欢迎每位来宾。可选：同时给来宾发一封带 Cursor 兑换码的邮件（默认关闭）。
+Luma 签到后，中央的 3D ASCII Grok Build 标志会短暂脉冲。下方打印签到命令，字符解码成姓名，最后显示 `BUILD SUCCEEDED`。兑换码邮件默认关闭。
+
+离线预览可运行 `npm run build -- --no-codes`，用浏览器直接打开 `dist/index.html`，按空格模拟签到。这种构建不读取兑换码文件，直接打开文件也不会启动 Luma 服务。
 
 - **欢迎墙**：一个网页，只负责显示，用任何普通浏览器打开即可。
 - **服务**（`serve.mjs`）：保存签到名单、分配兑换码、发邮件。
@@ -156,7 +158,7 @@ docker compose up -d --build                      # 服务监听 127.0.0.1:8787
 | `D` / `M` / `Shift+E` | 控制台 / 手动签到 / 导出 CSV |
 | `Space` | 仅演示模式：模拟一次签到 |
 
-`?demo` 假数据 · `?desk` 打开页面即展开控制台 · `?cell=22` 更大字号 · `?fine=2` 更粗的背景字符 · `?headline=…` 覆盖标题 · `?style=3&color=2&hold` 固定形态和颜色 · `?raw` 不带 ASCII 的 3D 场景。
+`?demo` 假数据 · `?demo&noauto&burst=5` 连续模拟五人签到后待机 · `?desk` 打开页面即展开控制台 · `?cell=22` 更大字号 · `?fine=2` 标志字符密度（1–4） · `?headline=…` 覆盖标题 · `?style=3&color=2&hold` 选择字符样式和颜色，待机时固定正面 · `?raw` 不带 ASCII 的 3D 场景。
 
 没有配置活动的全新仓库会运行演示模式（假来宾、假码）。配置活动后，`/` 显示真实签到，`?demo` 可强制看演示。
 
@@ -164,6 +166,7 @@ docker compose up -d --build                      # 服务监听 127.0.0.1:8787
 
 ```
 src/index.html           欢迎墙页面（three.js 和 qrcode-generator 构建时内联）
+assets/brand/            官方 SVG，构建内联白色图形标和字标，运行时挤出图形标路径
 serve.mjs                服务：静态页、名单、发码、邮件队列、webhook
 luma-checkin-poller.mjs  组织者电脑上的 Luma 轮询脚本
 luma-event.mjs           把 Luma 链接/slug 解析成活动 id 和标题

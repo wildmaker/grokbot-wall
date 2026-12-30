@@ -8,6 +8,12 @@ const noCodes = process.argv.includes('--no-codes');
 
 let html = fs.readFileSync(path.join(ROOT, 'src/index.html'), 'utf8');
 
+// Keep the geometry source and the displayed wordmark in the standalone wall.
+for (const asset of ['logo-mark', 'wordmark']) {
+  const svg = fs.readFileSync(path.join(ROOT, 'assets/brand', `grok-build-${asset}-white.svg`), 'utf8');
+  html = html.replace(`<!--@${asset}-->`, () => svg);
+}
+
 html = html.replace(/<script src="([^"]+)" data-inline><\/script>/g, (_, src) => {
   let js = fs.readFileSync(path.join(ROOT, 'src', src), 'utf8');
   js = js.replace(/^console\.warn\('Scripts "build\/three\.js"[^']*'\)/, 'void 0');
@@ -15,9 +21,11 @@ html = html.replace(/<script src="([^"]+)" data-inline><\/script>/g, (_, src) =>
   return `<script>\n${js}\n</script>`;
 });
 
-const codesFile = fs.existsSync(path.join(ROOT, 'data/codes.json')) ? 'data/codes.json' : 'data/codes.example.json';
-const codes = JSON.parse(fs.readFileSync(path.join(ROOT, codesFile), 'utf8'));
-const embedded = noCodes ? { A: [], B: [], labels: codes.labels } : codes;
+let embedded = { A: [], B: [] };
+if (!noCodes) {
+  const codesFile = fs.existsSync(path.join(ROOT, 'data/codes.json')) ? 'data/codes.json' : 'data/codes.example.json';
+  embedded = JSON.parse(fs.readFileSync(path.join(ROOT, codesFile), 'utf8'));
+}
 html = html.replace('/*@codes*/null', JSON.stringify(embedded));
 
 fs.mkdirSync(path.join(ROOT, 'dist'), { recursive: true });
