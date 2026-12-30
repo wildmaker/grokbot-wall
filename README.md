@@ -1,12 +1,119 @@
-# Grok Build · 武汉黑客松签到欢迎墙
+# Grok Build Hackathon Wuhan｜武汉黑客松签到墙与局域网 BOSS 游戏
 
-Luma 签到后，左侧的 3D ASCII Grok Build 标志会短暂脉冲。下方打印签到命令，字符解码成姓名，最后显示 `BUILD SUCCEEDED`。兑换码邮件默认关闭。
+本项目用于 **Grok Build Hackathon Wuhan｜武汉黑客松（2027-01-09，星期六，北京时间）**，由 SpaceXSI Community 社区主办。同一个大屏页面提供两种模式：实时签到欢迎墙，以及最多 **100 人同屏**的局域网 BOSS 弹幕游戏。游戏只在本地局域网运行。
 
-离线预览可运行 `npm run build -- --no-codes`，用浏览器直接打开 `dist/index.html`，按空格模拟签到。这种构建不读取兑换码文件，直接打开文件也不会启动 Luma 服务。
+技术栈：Node.js、Socket.IO、Three.js、Canvas 2D。
 
-- **欢迎墙**：一个网页，只负责显示，用任何普通浏览器打开即可。
-- **服务**（`serve.mjs`）：保存签到名单、分配兑换码、发邮件。
-- **轮询脚本**（`luma-checkin-poller.mjs`）：在组织者电脑上打开一个已登录 Luma 的 Chrome，读取签到名单，推给服务。
+## 目录
+
+- [双模式说明](#双模式说明)
+- [快速启动](#快速启动)
+- [环境变量](#环境变量)
+- [macOS 防火墙与局域网访问](#macos-防火墙与局域网访问)
+- [首次部署（新机器 / 新 clone 先做）](#首次部署新机器--新-clone-先做)
+- [现场速查（先看这里）](#现场速查先看这里)
+- [配置：一个仓库，多场活动](#配置一个仓库多场活动)
+- [发码（默认关闭）](#发码默认关闭)
+- [轮询脚本说明](#轮询脚本说明)
+- [控制台](#控制台)
+- [局域网游戏](#局域网游戏)
+- [部署签到台到服务器（可选）](#部署签到台到服务器可选)
+- [键位与 URL 参数](#键位与-url-参数)
+- [仓库结构](#仓库结构)
+- [致谢](#致谢)
+
+## 双模式说明
+
+按 **G** 或点击大屏上的模式切换按钮，可在两种模式之间切换。
+
+### 默认模式：签到欢迎墙（\`/\`）
+
+- 背景上方有从右向左滚动的大标题：\`GROK BUILD HACKATHON WUHAN · 2027.01.09 · 武汉黑客松\`。标题从标志后方经过并循环显示，可用 \`?headline=…\` 临时覆盖。
+- 画面左侧是大型 3D ASCII Grok Build 标志，随时间缓慢转动。
+- Luma 签到后，标志会短暂脉冲，右侧和下方的实时编译信息区打印签到命令，字符解码成姓名，最后显示 \`BUILD SUCCEEDED\`。
+- 兑换码邮件默认关闭。
+
+### 游戏模式：百人 BOSS 弹幕（\`/?mode=game\`）
+
+- 大号 3D ASCII Grok Build 标志作为 **BOSS**，尺寸与默认模式的标志一致。BOSS 发射扇形和螺旋弹幕，范围攻击前会变红预警，有时还会冲撞玩家。每位玩家有 3 条生命。
+- 最多 100 名玩家可在同一局域网内同时参战。手机扫描大屏左下角二维码，即可横向握持，把手机当作 **Xbox 360 虚拟手柄**：左侧摇杆移动，**A** 冲刺，按住 **B** 慢移，**X** 发气泡，**Y** 在淘汰后复活。
+- 默认用 Luma 报名邮箱认领已签到角色，也可以输入昵称匿名加入，昵称留空则自动分配。
+- 手柄右上角的 **「← 换名字」** 会让当前角色退出竞技场并返回加入界面。已填写的邮箱和昵称会保留，可修改后重新加入，签到记录不受影响。
+- 支持 \`navigator.vibrate\` 的手机浏览器会提供本地震动：按键时轻震，受击、淘汰、复活和 BOSS 预警使用不同节奏。不支持震动的浏览器（如 iOS Safari）照常运行，受击时手柄界面会有轻微视觉震动。大屏在 BOSS 冲撞或范围攻击时会轻微晃动，系统开启「减少动态效果」时不晃动。
+
+## 快速启动
+
+需要 Node.js 22 或更高版本。只想在本机预览时，不需要配置 Luma：
+
+\`\`\`sh
+npm install
+npm run build
+node game-server.mjs
+\`\`\`
+
+| 用途 | 地址 |
+| --- | --- |
+| 默认模式大屏 | \`http://localhost:3100/\` |
+| 游戏模式大屏 | \`http://localhost:3100/?mode=game\` |
+| 手机手柄 | 扫描游戏模式大屏上的二维码，或打开 \`http://<主机局域网IP>:3100/play\` |
+| 健康检查 | \`http://localhost:3100/health\` |
+
+指定端口和手机可访问的局域网地址：
+
+\`\`\`sh
+GAME_PORT=4190 LAN_GAME_URL=http://192.168.0.198:4191 node game-server.mjs
+\`\`\`
+
+上例中的 4191 适用于通过其他程序把局域网流量转发到 4190 的情况。没有转发时，省略 \`LAN_GAME_URL\`，二维码会自动使用主机局域网 IP 和 \`GAME_PORT\`。
+
+在运行游戏服的同一台电脑上，可以手动注入测试签到：
+
+\`\`\`sh
+curl -X POST http://127.0.0.1:4190/api/checkins/sync \\
+  -H 'Content-Type: application/json' \\
+  -d '{"checkins":[{"email":"test@example.invalid","name":"小武"}]}'
+\`\`\`
+
+- \`POST /api/checkins/sync\` 只接受本机回环请求，不需要鉴权头。每批最多 500 人、512 KiB，按邮箱去重；可选字段 \`checkedInAt\` 使用 ISO 8601 时间。
+- 现场正式使用时，由签到台和 Luma 轮询脚本自动同步签到，见下文[局域网游戏](#局域网游戏)。
+- 游戏服只在内存中保存游戏名单和战局，重启后会清空。游戏服重启后可向签到台发送 \`POST /resync\` 重新同步。
+- \`GET /api/checkins/summary\` 查看同步统计，\`GET /api/game/config\` 核对当前二维码地址。
+
+离线预览可运行 \`npm run build -- --no-codes\`，用浏览器直接打开 \`dist/index.html\`，按空格模拟签到。这种构建不读取兑换码文件，直接打开文件也不会启动 Luma 服务。
+
+### 进程说明
+
+- **游戏服**（\`game-server.mjs\`）：同时提供默认模式大屏、游戏模式大屏和手机手柄页，计算游戏状态。
+- **签到台**（\`serve.mjs\`）：保存签到名单、分配兑换码、发邮件。
+- **轮询脚本**（\`luma-checkin-poller.mjs\`）：在组织者电脑上打开一个已登录 Luma 的 Chrome，读取签到名单，推给服务。
+
+## 环境变量
+
+游戏相关变量可写在仓库根目录的 \`.env\` 中，命令行前缀的环境变量优先。游戏服和签到台、轮询脚本必须使用相同的 \`GAME_PORT\`。
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| \`GAME_PORT\` | \`3100\` | 游戏服监听端口，也是签到台和轮询脚本向本机同步签到的目标端口 |
+| \`LAN_GAME_URL\` | 自动检测 | 覆盖二维码使用的局域网地址，例如 \`http://192.168.0.198:4190\`。只填写源地址，二维码会自动附加 \`/play\` |
+| \`GAME_WALL_TOKEN\` | 空 | 可选。设置后，大屏模拟玩家入场和重置波次需要授权，大屏地址末尾加 \`#wallToken=<值>\` |
+| \`PORT\` | \`8787\` | 签到台 \`serve.mjs\` 的端口 |
+| \`LUMA_EVENT_URL\` | 空 | 本场 Luma 活动链接，武汉场为 \`https://luma.com/spacexai-wuhan0109\` |
+| \`WALL_TOKEN\` | 空 | 可选。签到台访问密钥 |
+
+其余变量见 [\`.env.example\`](.env.example)。不要把 \`.env\`、签到数据或兑换码提交到仓库。
+
+## macOS 防火墙与局域网访问
+
+手机和主机必须连接可互访的同一局域网。部分访客 Wi-Fi 会隔离设备，也会导致手机打不开手柄页。
+
+如果 macOS 防火墙开启，而当前 Node.js 未被允许接收传入连接，手机扫码后可能一直空白或连接超时。大屏在本机 \`localhost\` 上仍可能显示正常。升级或通过 nvm 切换 Node.js 版本后，新路径的可执行文件需要重新放行。
+
+1. 运行 \`which node\` 查看当前 Node.js 路径。
+2. 打开「系统设置 → 网络 → 防火墙 → 选项」，添加当前 Node.js 并允许传入连接。
+3. 用手机浏览器直接打开大屏显示的局域网地址，或在另一台局域网设备上访问 \`http://<主机局域网IP>:<端口>/health\` 检查是否连通。
+4. 如果使用局域网转发，转发程序也必须被防火墙允许，并把 \`LAN_GAME_URL\` 设为手机实际访问的转发地址。重新扫码前确认二维码已更新。
+
+测试签到的同步请求始终发送到主机上的 \`127.0.0.1:<GAME_PORT>\`，不要经过局域网转发地址。
 
 ## 首次部署（新机器 / 新 clone 先做）
 
@@ -22,7 +129,7 @@ Luma 签到后，左侧的 3D ASCII Grok Build 标志会短暂脉冲。下方打
 **只需做一次**
 
 ```sh
-git clone https://github.com/wildmaker/grokbot-wall.git
+git clone -b feat/grok-build-live-compiler https://github.com/wildmaker/grokbot-wall.git
 cd grokbot-wall
 npm install
 
@@ -168,7 +275,9 @@ curl -X POST -H "x-wall-key: $WALL_TOKEN" http://127.0.0.1:8787/resync
 
 用 `npm test` 运行规则、接入和同步测试。详细事件和快照格式见 [游戏接口](docs/game-protocol.md)。
 
-## 部署到服务器（可选）
+## 部署签到台到服务器（可选）
+
+此部分仅适用于签到台，游戏仍只支持本地局域网。
 
 只部署「服务 + 欢迎墙」。轮询脚本仍须在能弹出 Chrome、已登录 Luma 的电脑上跑，并把 `.env` 里的 `WALL_URL` 指到服务器。
 
@@ -208,6 +317,11 @@ docker compose up -d --build                      # 服务监听 127.0.0.1:8787
 src/index.html           欢迎墙页面（three.js 和 qrcode-generator 构建时内联）
 src/play.html            横屏虚拟手柄
 game-server.mjs          权威游戏服和游戏静态页
+src/arena.js             游戏模式大屏渲染与界面
+server/game-engine.mjs   服务端游戏规则、碰撞与 BOSS 时间线
+server/checkin-store.mjs 游戏服签到名单与玩家身份认领
+docs/game-protocol.md    游戏同步与实时通信接口
+test/                    自动化测试
 game-sync.mjs            签到台与轮询脚本共用的异步推送
 scripts/loadtest-100.mjs 百人压测
 assets/brand/            Grok Build SVG，构建内联白色图形标和字标，运行时挤出图形标路径
