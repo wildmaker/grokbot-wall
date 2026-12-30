@@ -4,8 +4,11 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs",
     "start": "node build.mjs && node serve.mjs",
     "serve": "node serve.mjs",
+    "game-server": "node game-server.mjs",
+    "loadtest": "node scripts/loadtest-100.mjs",
     "tunnel": "node tunnel.mjs",
     "checkins": "node luma-checkin-poller.mjs",
     "checkins:login": "node luma-checkin-poller.mjs --login",
@@ -14,6 +17,9 @@
     "checkins:status": "node luma-checkin-poller.mjs --status"
   },
   "dependencies": {
-    "playwright-core": "^1.63.0"
+    "playwright-core": "^1.63.0",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4"
   }
 }

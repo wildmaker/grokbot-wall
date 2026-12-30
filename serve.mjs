@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Grok Bot check-in wall: static server + Luma API proxy + shared allocation state.
+// Grok Build check-in wall: static server + Luma API proxy + shared allocation state.
 // Usage:  LUMA_API_KEY=... node serve.mjs   (or put the key in .env)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { createGameSync } from './game-sync.mjs';
 import { resolveEvent as lookupEvent } from './luma-event.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -18,6 +19,7 @@ try {
   }
 } catch {}
 
+const gameSync = createGameSync();
 const KEY = process.env.LUMA_API_KEY || '';
 const PORT = Number(process.env.PORT || 8787);
 const LUMA = 'https://public-api.luma.com';
@@ -47,15 +49,15 @@ for (const a of state.allocations) for (const c of a.codes || []) if (!c.n) { co
 
 // ---- email (Resend) ----
 const RESEND_KEY = process.env.RESEND_API_KEY || '';
-const EMAIL_FROM = process.env.EMAIL_FROM || 'Grok Bot <onboarding@resend.dev>';
+const EMAIL_FROM = process.env.EMAIL_FROM || 'Grok Build <onboarding@resend.dev>';
 const EMAIL_REPLY_TO = process.env.EMAIL_REPLY_TO || '';
 const EVENT_NAME = process.env.EVENT_NAME || '';
 // ---- which Luma event this deployment serves: LUMA_EVENT_URL (a luma.com link) or LUMA_EVENT_ID, resolved through Luma's public page API ----
 const EVENT_REF = process.env.LUMA_EVENT_URL || process.env.LUMA_EVENT_ID || '';
 const event = { id: null, name: '', startAt: '', guestCount: 0, error: '' };
 const displayName = () => EVENT_NAME || event.name || '';          // wall headline: EVENT_NAME wins, else the event's own Luma title
-const eventLabel = () => process.env.EMAIL_EVENT_NAME || displayName() || 'Grok Bot Meetup';
-const emailSubject = () => process.env.EMAIL_SUBJECT || `Your Cursor credits from ${displayName() || 'Grok Bot Meetup'}`;
+const eventLabel = () => process.env.EMAIL_EVENT_NAME || displayName() || 'Grok Build Hackathon Wuhan';
+const emailSubject = () => process.env.EMAIL_SUBJECT || `Your check-in code from ${displayName() || 'Grok Build Hackathon Wuhan'}`;
 async function applyEvent(ref) {
   try {
     const ev = await lookupEvent(ref);
@@ -82,87 +84,41 @@ function renderEmail(a) {
   const EMAIL_EVENT = eventLabel(), EMAIL_SUBJECT = emailSubject();
   const first = String(a.name || '').trim().split(/\s+/)[0] || 'there';
   const many = a.codes.length > 1;
-  const hero = PUBLIC_URL ? `${PUBLIC_URL}/assets/hero-blue.jpg` : '';   // needs a public URL for mail clients to fetch it
   const BLUE = '#0B72E1', INK = '#111318', MUTED = '#5b606b', LINE = '#e6e8ee', PANEL = '#f3f4f7';
   const font = "-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif";
   const codeBlocks = a.codes.map(c => `
     <tr><td style="padding:0 0 12px">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ${LINE};border-radius:12px;background:${PANEL}">
-        <tr><td style="padding:18px 20px 6px;font:600 11px/1 ${font};letter-spacing:.14em;color:${MUTED};text-transform:uppercase">Cursor credits${many ? ` &middot; ${escHtml(CODES.labels?.[c.pool] || c.pool)}` : ''} &middot; your code</td></tr>
+        <tr><td style="padding:18px 20px 6px;font:600 11px/1 ${font};letter-spacing:.14em;color:${MUTED};text-transform:uppercase">Grok Build${many ? ` &middot; ${escHtml(CODES.labels?.[c.pool] || c.pool)}` : ''} &middot; your code</td></tr>
         <tr><td style="padding:0 20px 14px;font:600 24px/1.3 Menlo,Consolas,'Courier New',monospace;color:${INK};letter-spacing:.03em;word-break:break-all">${escHtml(c.code)}</td></tr>
         <tr><td style="padding:0 20px 18px">
-          <a href="${escHtml(c.url)}" style="display:inline-block;background:${BLUE};color:#ffffff;font:600 15px/1 ${font};text-decoration:none;padding:14px 24px;border-radius:10px">Redeem credits on cursor.com</a>
+          <a href="${escHtml(c.url)}" style="display:inline-block;background:${BLUE};color:#ffffff;font:600 15px/1 ${font};text-decoration:none;padding:14px 24px;border-radius:10px">Redeem your code</a>
           <div style="padding-top:10px;font:12px/1.6 ${font};color:${MUTED}">or open <a href="${escHtml(c.url)}" style="color:${BLUE}">${escHtml(c.url)}</a></div>
         </td></tr>
       </table>
     </td></tr>`).join('');
-  const STEPS = [
-    ['Account + app', 'Create a fresh Cursor account, or sign in to an existing <b>personal</b> one. Download Grok Bot from <a href="https://x.ai/bot" style="color:' + BLUE + '">x.ai/bot</a> (Mac or Windows) and sign in.'],
-    ['Start the trial', 'Activate the Grok Bot trial and enter card details when asked. There is usually no OTP and no charge at this step. You land in Grok Bot onboarding; the free trial runs until you hit 100% usage (resets every 7 days on free plans).'],
-    ['Redeem the credits', 'Stay logged into that same Cursor account and open the credits link above. Click <b>Get Started</b>. The credits land on cursor.com/dashboard under Billing.'],
-    ['When the trial hits its limit', 'The free trial is only a few minutes of real use. When it stops you get a popup: <b>Upgrade with Grok</b> or <b>Upgrade to Pro</b>. Choose <b>Upgrade to Pro</b>; that is the path that applies your Cursor credit.'],
-    ['Checkout', 'You land on Cursor&rsquo;s Stripe page with the credit already applied, so the total should be <b>$0</b>. Enter card details and complete checkout. Tax is drawn from the credits too.'],
-  ];
-  const NOTES = [
-    'The credits link works until it is redeemed. Make sure you are on the correct <b>non-Team</b> account before you click Get Started.',
-    'A card is required twice on a fresh account: once for trial verification, once for the $0 Pro checkout. No charge at the trial in our test run.',
-    'Don&rsquo;t pick <b>Upgrade with Grok</b>. That goes to x.ai / Google sign-in and does not apply this Cursor credit.',
-    'Credits won&rsquo;t work on a Team plan.',
-    'If the credits don&rsquo;t show after redeeming: hard refresh, or log out and back in, then check Dashboard &rsaquo; Credits.',
-  ];
-  const stepRows = STEPS.map(([title, body], i) => `
-    <tr>
-      <td valign="top" style="padding:0 14px 18px 0;width:32px"><div style="width:30px;height:30px;border-radius:15px;background:${BLUE};color:#fff;font:700 14px/30px ${font};text-align:center">${i + 1}</div></td>
-      <td valign="top" style="padding:0 0 18px;font:14px/1.6 ${font};color:${INK}"><div style="font-weight:700;padding:4px 0 2px">${title}</div><div style="color:#3a3f4a">${body}</div></td>
-    </tr>`).join('');
-  const noteRows = NOTES.map(n => `<tr><td valign="top" style="padding:0 10px 8px 0;font:14px/1.6 ${font};color:${BLUE}">&bull;</td><td style="padding:0 0 8px;font:14px/1.6 ${font};color:#3a3f4a">${n}</td></tr>`).join('');
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escHtml(EMAIL_SUBJECT)}</title></head>
 <body style="margin:0;padding:0;background:${PANEL};font-family:${font}">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0">Your Cursor credits code from ${escHtml(EMAIL_EVENT)}, plus how to redeem it.</div>
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0">Your check-in code from ${escHtml(EMAIL_EVENT)}.</div>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${PANEL};padding:28px 12px"><tr><td align="center">
     <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:18px;overflow:hidden;border:1px solid ${LINE}">
-      ${hero ? `<tr><td style="line-height:0"><img src="${hero}" width="600" alt="Grok Bot" style="display:block;width:100%;max-width:600px;height:auto;border:0"></td></tr>` : ""}
       <tr><td style="padding:30px 32px 0">
         <div style="font:600 11px/1 ${font};letter-spacing:.14em;color:${MUTED};text-transform:uppercase">${escHtml(EMAIL_EVENT)}</div>
         <div style="padding-top:12px;font:700 26px/1.25 ${font};color:${INK}">Hi ${escHtml(first)}, you&rsquo;re checked in.</div>
-        <div style="padding:12px 0 22px;font:15px/1.65 ${font};color:#3a3f4a">Thanks for coming. Grok Bot has set aside your Cursor credits &mdash; ${many ? 'here are your codes' : 'here is your code'}, followed by the exact steps to turn ${many ? 'them' : 'it'} into a Pro plan for the Build.</div>
+        <div style="padding:12px 0 22px;font:15px/1.65 ${font};color:#3a3f4a">Thanks for joining Grok Build. ${many ? 'Here are your codes.' : 'Here is your code.'} Open the link and follow the instructions on the redemption page.</div>
       </td></tr>
       <tr><td style="padding:0 32px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${codeBlocks}</table></td></tr>
-      <tr><td style="padding:8px 32px 0">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-left:4px solid ${BLUE};background:#eef5fd;border-radius:0 10px 10px 0"><tr><td style="padding:12px 16px;font:14px/1.6 ${font};color:${INK}"><b>Before you start:</b> use the credits link on a <b>single-user</b> Cursor account (not a Team plan), in the same browser you&rsquo;ll use for the steps below.</td></tr></table>
-      </td></tr>
-      <tr><td style="padding:28px 32px 0">
-        <div style="font:700 18px/1.3 ${font};color:${INK};padding-bottom:16px">How to redeem</div>
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${stepRows}</table>
-        <div style="font:14px/1.6 ${font};color:#3a3f4a;padding:2px 0 0">Grok Bot picks up the plan on its own and usage resets to around 1%. You&rsquo;re all set.</div>
-      </td></tr>
-      <tr><td style="padding:26px 32px 0">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${PANEL};border-radius:12px"><tr><td style="padding:18px 20px 12px">
-          <div style="font:700 15px/1.3 ${font};color:${INK};padding-bottom:10px">Notes</div>
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${noteRows}</table>
-        </td></tr></table>
-      </td></tr>
       <tr><td style="padding:26px 32px 30px;font:12px/1.7 ${font};color:${MUTED};border-top:1px solid ${LINE}">Sent by the check-in desk at ${escHtml(EMAIL_EVENT)}, a community event. Stuck? Just reply to this email.</td></tr>
     </table>
   </td></tr></table>
 </body></html>`;
-  const strip = t => t.replace(/<[^>]+>/g, '').replace(/&rsquo;/g, "'").replace(/&rsaquo;/g, '>').replace(/&middot;/g, '·').replace(/&mdash;/g, '—').replace(/&bull;/g, '•').replace(/&amp;/g, '&');
   const text = `Hi ${first}, you're checked in at ${EMAIL_EVENT}.
 
-Thanks for coming. ${many ? 'Here are your Cursor referral codes' : 'Here is your Cursor referral code'}:
+Thanks for joining Grok Build. ${many ? 'Here are your codes' : 'Here is your code'}:
 
 ${a.codes.map(c => `  ${c.code}\n  ${c.url}`).join('\n\n')}
 
-BEFORE YOU START
-Use the credits link on a single-user Cursor account (not a Team plan), in the same browser you'll use for the steps below.
-
-HOW TO REDEEM
-${STEPS.map(([t, b], i) => `${i + 1}. ${t}\n   ${strip(b)}`).join('\n\n')}
-
-Grok Bot picks up the plan on its own and usage resets to around 1%. You're all set.
-
-NOTES
-${NOTES.map(n => `- ${strip(n)}`).join('\n')}
+Open the link and follow the instructions on the redemption page.
 
 Stuck? Just reply to this email.
 `;
@@ -338,6 +294,7 @@ function allocate(body) {
   if (a.silent) a.mail = { status: 'skipped', reason: 'restored by reset', at: a.at };
   else enqueueMail(a);
   save();
+  gameSync.enqueue([a]);
   return a;
 }
 
@@ -359,8 +316,14 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': type, 'cache-control': 'public, max-age=86400' }); return fs.createReadStream(f).pipe(res);
     }
     if (!authed(req, url)) {
-      if ((req.headers.accept || '').includes('text/html')) { res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<title>Grok Bot</title><body style="background:#000;color:#8a8f9a;font:14px Menlo,monospace;padding:40px">● locked — open the wall with <code>?key=…</code></body>'); }
+      if ((req.headers.accept || '').includes('text/html')) { res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' }); return res.end('<title>Grok Build</title><body style="background:#000;color:#8a8f9a;font:14px Menlo,monospace;padding:40px">● locked — open the wall with <code>?key=…</code></body>'); }
       return json(res, 401, { message: 'missing or wrong key' });
+    }
+    if (url.pathname === '/api/game-server' && req.method === 'GET') return json(res, 200, { gameServerUrl: gameSync.gameServerUrl });
+    if (url.pathname === '/api/game-sync-status' && req.method === 'GET') return json(res, 200, gameSync.status());
+    if (url.pathname === '/play' && req.method === 'GET' && gameSync.gameServerUrl) {
+      res.writeHead(302, { location: gameSync.gameServerUrl + '/play', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' });
+      return res.end();
     }
     if (url.pathname === '/guests') return json(res, 200, { guests: [...luma.guests.values()] });
     if (url.pathname === '/health') return json(res, 200, { ok: true, luma: Boolean(KEY), serverPolls: Boolean(KEY), auth: Boolean(WALL_TOKEN), eventName: displayName(), eventId: state.config.eventId, eventConfigured: Boolean(EVENT_REF || state.config.eventId), config: state.config, pools: { A: CODES.A.length, B: CODES.B.length }, email: emailInfo() });
@@ -407,8 +370,8 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req); const to = String(b.to || '').trim();
       if (!isEmail(to)) return json(res, 400, { message: 'valid "to" address required' });
       if (!emailEnabled()) return json(res, 503, { message: 'email not configured (set RESEND_API_KEY, or EMAIL_DRY_RUN=1)' });
-      const sample = { key: 'test', name: b.name || 'Test Guest', email: to, codes: [{ pool: 'A', code: 'TEST-CODE-NOT-REAL', url: 'https://cursor.com/referral?code=TEST-CODE-NOT-REAL' }] };
-      if (state.config.poolMode === 'both') sample.codes.push({ pool: 'B', code: 'POOLB-TEST-CODE', url: 'https://cursor.com/referral?code=POOLB-TEST-CODE' });
+      const sample = { key: 'test', name: b.name || 'Test Guest', email: to, codes: [{ pool: 'A', code: 'TEST-CODE-NOT-REAL', url: 'https://example.invalid/redeem?code=TEST-CODE-NOT-REAL' }] };
+      if (state.config.poolMode === 'both') sample.codes.push({ pool: 'B', code: 'POOLB-TEST-CODE', url: 'https://example.invalid/redeem?code=POOLB-TEST-CODE' });
       const result = await deliver(sample, { to, tag: '[TEST] ' });
       return json(res, result.status === 'failed' ? 502 : 200, { result, info: emailInfo() });
     }
@@ -420,7 +383,7 @@ const server = http.createServer(async (req, res) => {
       if (KEY) { luma.fullAt = 0; schedulePoll(400); }
       return json(res, 200, { ok: true, released: a });
     }
-    if (url.pathname === '/resync' && req.method === 'POST') { resyncAt = Date.now(); if (KEY) { luma.fullAt = 0; schedulePoll(300); } return json(res, 200, { ok: true, resyncAt }); }
+    if (url.pathname === '/resync' && req.method === 'POST') { gameSync.enqueue(state.allocations); resyncAt = Date.now(); if (KEY) { luma.fullAt = 0; schedulePoll(300); } return json(res, 200, { ok: true, resyncAt }); }
     if (url.pathname === '/reset' && req.method === 'POST') {
       if (state.allocations.length) fs.writeFileSync(STATE_FILE.replace(/\.json$/, `.backup-${Date.now()}.json`), JSON.stringify(state, null, 2));
       state.allocations = []; stateWarning = ''; resyncAt = Date.now(); save(); luma.fullAt = 0; if (KEY) schedulePoll(500); return json(res, 200, { ok: true });
@@ -457,7 +420,7 @@ if (EVENT_REF) {
 
 server.listen(PORT, () => {
   const lan = Object.values(os.networkInterfaces()).flat().find(i => i && i.family === 'IPv4' && !i.internal)?.address;
-  console.log(`\n  ● Grok Bot check-in wall`);
+  console.log(`\n  ● Grok Build check-in wall`);
   console.log(`    local   http://localhost:${PORT}`);
   if (lan) console.log(`    lan     http://${lan}:${PORT}   (open on a second device for the desk)`);
   console.log(`    event   ${event.id ? `${event.id}${event.name ? ` · ${event.name}` : ''}` : EVENT_REF ? `UNRESOLVED (${EVENT_REF})` : state.config.eventId || 'not set → set LUMA_EVENT_URL in .env'}${EVENT_NAME ? ` · headline "${EVENT_NAME}"` : ''}`);

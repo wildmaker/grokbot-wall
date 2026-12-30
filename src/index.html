@@ -103,6 +103,32 @@
   #desk-corner:hover,#desk-corner:focus-visible{color:#fff;border-color:#fff;background:rgba(11,18,32,.96)}
   #desk-corner:focus-visible{outline:2px solid #fff;outline-offset:3px}
   body.desk-open #desk-corner{display:none}
+  #game-mode{position:fixed;right:calc(2vw + 92px);bottom:5.5vh;z-index:7;color:var(--dim);background:#000;font-size:13px;line-height:1.2;padding:8px 12px}
+  #game-mode:hover,#game-mode:focus-visible{color:#fff;border-color:#fff}
+  body.desk-open #game-mode,body.gaming #desk-corner,body.gaming #desk-open,body.gaming #headline{display:none}
+  body.gaming #game-mode{right:2vw;bottom:2vh}
+  body.gaming #brand{z-index:2;top:3vh}
+  #arena{position:fixed;inset:0;pointer-events:none;--ice:#a9e6ff;--green:#bdff62;--red:#ff2a3c;--hud:clamp(12px,1.6vh,25px);font-size:var(--hud);font-variant-numeric:tabular-nums}
+  #arena-canvas{position:absolute;inset:0;margin:auto;display:block}
+  #game-hud,#game-count,#game-controls{position:absolute;display:flex;align-items:center;gap:1.2em}
+  #game-hud,#game-count{top:3vh;height:4vh;letter-spacing:.09em;color:#9aa9b9}
+  #game-hud,#game-controls,#game-arrival,#game-status{left:50%;transform:translateX(-50%);white-space:nowrap}
+  #game-hud b,#game-count b{font-size:1.2em;color:#fff}
+  #game-count{right:2vw}
+  #game-count span:last-child,#game-count #game-online{color:var(--green)}
+  #game-phase{border-left:1px solid #33404a;padding-left:1.1em;color:var(--ice);font-weight:700}
+  #arena.alert #game-phase{color:var(--red);text-shadow:0 0 1em #ff2a3c77}
+  #game-arrival,#game-status{position:absolute;max-width:70vw;overflow:hidden;text-overflow:ellipsis;text-align:center;top:8vh;line-height:1.6;color:var(--green);text-shadow:0 2px 5px #000}
+  #game-status{top:69%;font-size:1.1em;white-space:normal;color:#dde7f1;line-height:1.8}
+  #game-controls{bottom:2vh;color:#8d9ba9;font-size:.86em}
+  #game-controls button{font:inherit;font-size:1.05em;pointer-events:auto;padding:.5em .8em;color:var(--ice);background:#05090d}
+  #game-controls button:disabled{color:#6c7580;cursor:default}
+  #game-card{position:absolute;bottom:2vh;left:1.6vw;width:min(13.6vw,23vh);padding:.8vh;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);gap:.5vh;justify-items:center;background:#070a0eed;border:1px solid #26313c}
+  #game-qr{width:min(100%,15.5vh);image-rendering:pixelated;background:white}
+  #game-card strong{font-size:min(1.23vw,1.75vh)}
+  #game-route{color:var(--green);font-size:min(1vw,1.35vh);letter-spacing:.09em}
+  #game-url{color:#b1bfc9;max-width:100%;overflow-wrap:anywhere;text-align:center;font-size:min(.78vw,1.2vh);line-height:1.2}
+  @media(max-width:900px){#game-controls span{display:none}#game-count{gap:.45em;font-size:.8em}#game-hud{font-size:.85em;gap:.5em}}
 </style>
 </head>
 <body>
@@ -117,6 +143,24 @@
   <span class="desk-open-sub">签到控制台 · 按 <kbd>D</kbd></span>
 </button>
 <button id="desk-corner" type="button" title="打开设置（D）" aria-label="打开设置">⚙ 设置</button>
+<button id="game-mode" type="button" title="切换模式（G）" aria-pressed="false">游戏模式 [G]</button>
+<section id="arena" aria-label="Grok Build 弹幕竞技场" hidden>
+  <canvas id="arena-canvas"></canvas>
+  <div id="game-hud"><span>WAVE <b id="game-wave">01</b></span><span id="game-phase">NORMAL</span></div>
+  <div id="game-count"><span>存活 <b id="game-alive">0/0</b></span><span>● 在线 <b id="game-online">0</b></span></div>
+  <div id="game-arrival" role="status"></div>
+  <div id="game-status" role="status"></div>
+  <div id="game-card" hidden>
+    <img id="game-qr" alt="扫码加入游戏">
+    <strong>扫码变身手柄加入</strong>
+    <span id="game-route"></span>
+    <span id="game-url"></span>
+  </div>
+  <div id="game-controls">
+    <button id="game-join" type="button" disabled>本地试玩</button>
+    <span id="game-keys">WASD / 方向键 移动　 SPACE 模拟签到　 R 重置波次</span>
+  </div>
+</section>
 
 <div id="desk" hidden>
   <div class="dk-head">
@@ -153,6 +197,8 @@
 
 <script src="vendor/three.min.js" data-inline></script>
 <script src="vendor/qrcode.min.js" data-inline></script>
+<!--SOCKET_IO-->
+<!--AVATAR-->
 <script>
 'use strict';
 // =====================================================================
@@ -379,7 +425,7 @@ function demoCheckIn() {
 function scheduleDemo() {
   clearTimeout(demoTimer);
   if (params.has('noauto')) return;
-  demoTimer = setTimeout(() => { demoCheckIn(); scheduleDemo(); }, 7000 + Math.random() * 6000);
+  demoTimer = setTimeout(() => { if (!arena.active) demoCheckIn(); scheduleDemo(); }, 7000 + Math.random() * 6000);
 }
 
 // =====================================================================
@@ -480,6 +526,7 @@ function applyRamp(name) { compMat.uniforms.uRamp.value = rampTex[name]; compMat
 
 const compMat = new THREE.ShaderMaterial({
   uniforms: {
+    uBossTint: { value: new THREE.Vector3(1, 1, 1) },
     uScene: { value: null }, uFineGrid: { value: new THREE.Vector2(2, 2) }, uGlyph: { value: null }, uColor: { value: null }, uAtlas: { value: null }, uAtlasGrid: { value: new THREE.Vector2(ATLAS_COLS, 8) }, uRamp: { value: rampTex.classic },
     uGrid: { value: new THREE.Vector2(1, 1) }, uTileInset: { value: new THREE.Vector2() }, uRampN: { value: RAMP.length }, uTime: { value: 0 }, uSurface: { value: 0.28 }, uFlash: { value: 0 }, uMarkPeak: { value: 1.0 },
     uShock: { value: new THREE.Vector3(-1, -1, -1) }, uShake: { value: new THREE.Vector2(0, 0) }, uShockCol: { value: new THREE.Color('#0B72E1') }, uCellAspect: { value: 1.67 },
@@ -489,7 +536,7 @@ const compMat = new THREE.ShaderMaterial({
     precision highp float;
     uniform sampler2D uScene, uGlyph, uColor, uAtlas, uRamp;
     uniform vec2 uGrid, uFineGrid, uAtlasGrid, uTileInset; uniform float uRampN, uTime, uSurface, uFlash, uMarkPeak;
-    uniform vec3 uShock, uShockCol; uniform vec2 uShake; uniform float uCellAspect;
+    uniform vec3 uShock, uShockCol, uBossTint; uniform vec2 uShake; uniform float uCellAspect;
     varying vec2 vUv;
     float hash21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float rampGlyph(float d){ float li = floor(clamp(d, 0.0, 1.0) * (uRampN - 1.0) + 0.5); return floor(texture2D(uRamp, vec2((li + 0.5) / uRampN, 0.5)).r * 255.0 + 0.5); }
@@ -534,7 +581,7 @@ const compMat = new THREE.ShaderMaterial({
       vec3 o = inv > 0.5 ? mix(col, vec3(0.03), a) : wash + col * a;
       o += uFlash * 0.18;
       vec2 q = vUv - 0.5; o *= 1.0 - 0.45 * dot(q, q);
-      gl_FragColor = vec4(o, 1.0);
+      gl_FragColor = vec4(min(o, vec3(1.0)) * uBossTint, 1.0);
     }`,
   depthTest: false, depthWrite: false,
 });
@@ -767,9 +814,10 @@ function explode(clientX, clientY) {
   burst(150, w, rad * 0.4, accent()); setTimeout(() => burst(70, w, rad * 0.3, accent()), 140);
   celeb.flash = Math.max(celeb.flash, 0.25);
 }
-canvas.addEventListener('pointerdown', e => { if (!desk.hidden || !modal.hidden) return; explode(e.clientX, e.clientY); });
+canvas.addEventListener('pointerdown', e => { if (arena.active || !desk.hidden || !modal.hidden) return; explode(e.clientX, e.clientY); });
 
 function updateWorld(t, dt, L) {
+  if (arena.active) { arena.render(t); return; }
   const rad = pxToWorld(L.markRadPx);
   const phase = params.has('hold') ? 0 : t * 0.44;
   const pulse = celeb.active ? Math.sin(Math.PI * clamp((t - celeb.t0) / 1.15, 0, 1)) ** 2 : 0;
@@ -846,6 +894,7 @@ function pollStatus() {
 
 function drawUI(t, L) {
   colorBuf.fill(0);
+  if (arena.active) return;
   drawFeed(t, L);
   drawBottom(t, L);
   drawBanner(t, L);
@@ -961,13 +1010,13 @@ function frame() {
   requestAnimationFrame(frame);
   const t = nowS(); const dt = Math.min(0.05, t - last); last = t;
   const L = layout();
-  updateCelebration(t);
+  if (!arena.active) updateCelebration(t);
   document.body.classList.toggle('celebrating', Boolean(celeb.active));
   updateWorld(t, dt, L);
   try { drawUI(t, L); } catch (e) { if (!window.__uiErr) { window.__uiErr = 1; console.error('drawUI failed (the 3D scene keeps running):', e); } }   // a bad name must never freeze the whole wall
   if (atlasDirty) makeAtlas();
   glyphTex.needsUpdate = true; colorTex.needsUpdate = true;
-  if (RAW) { renderer.setRenderTarget(null); renderer.render(scene, cam); }
+  if (RAW && !arena.active) { renderer.setRenderTarget(null); renderer.render(scene, cam); }
   else {
     renderer.setClearColor(0x000000, 0); renderer.setRenderTarget(rt); renderer.render(scene, cam);
     renderer.setRenderTarget(null); renderer.render(compScene, compCam);
@@ -1278,6 +1327,8 @@ function showErr(msg) { const el = $('#err'); el.textContent = msg; el.hidden = 
 document.addEventListener('keydown', e => {
   if (e.target.matches('input,select,textarea')) { if (e.key === 'Escape') { e.target.blur(); if (!modal.hidden) closeModal(); } return; }
   const k = e.key.toLowerCase();
+  if (desk.hidden && modal.hidden && arena.keydown(e, k)) return;
+  if (arena.active && k !== 'escape' && k !== 'f') return;
   if (k === 'escape') { if (!modal.hidden) closeModal(); else if (!desk.hidden) closeDesk(); }
   else if (k === 'd') { e.preventDefault(); desk.hidden ? openDesk() : closeDesk(); }
   else if (k === 'm') { e.preventDefault(); if (desk.hidden) openDesk(); manualModal(); }
@@ -1293,6 +1344,7 @@ addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(l
 // =====================================================================
 async function boot() {
   layoutGrid();
+  if (params.get('mode') === 'game') arena.toggle();
   frame();
   // served over http(s): keep retrying /health rather than falling back to demo on a network blip
   let h = null;
@@ -1300,7 +1352,7 @@ async function boot() {
     try { const r = await api('/health', { cache: 'no-store' }); if (r.status === 401) { showErr('Wall is locked — open it with ?key=… in the URL.'); return; } h = await r.json(); break; }
     catch { if (params.has('demo') || attempt >= 60) break; app.error = 'connecting to server…'; await new Promise(r => setTimeout(r, 3000)); }
   }
-  if (h) { app.server = !!h.ok; app.luma = !!h.luma; Object.assign(app.config, h.config || {}); app.poolTotals = h.pools || app.poolTotals; app.email = h.email || null; app.serverPolls = !!h.serverPolls; app.headline = h.eventName || ''; app.error = ''; }
+  if (h && !h.gameServer) { app.server = !!h.ok; app.luma = !!h.luma; Object.assign(app.config, h.config || {}); app.poolTotals = h.pools || app.poolTotals; app.email = h.email || null; app.serverPolls = !!h.serverPolls; app.headline = h.eventName || ''; app.error = ''; }
   else app.server = false;
   const demo = params.has('demo') || (!params.has('manual') && (!app.server || (!app.luma && !app.config.eventId && !h.eventConfigured)));
   app.persist = app.server && !demo;
@@ -1332,6 +1384,9 @@ async function boot() {
   if (params.get('modal') === 'settings') { openDesk(); settingsModal(); }
   if (params.has('desk')) { openDesk(); const first = guestRows()[0]; if (first) { selectedKey = first.key; renderDesk(); } }
 }
+</script>
+<script src="arena.js" data-inline></script>
+<script>
 boot().catch(e => showErr(String(e.stack || e)));
 </script>
 </body>

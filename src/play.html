@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Grok Build Hackathon Wuhan · 连接手柄</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#101214">
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: dark;
+  --green: #adfa5a;
+  --muted: #a6abb0;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+  --inset: max(20px, env(safe-area-inset-left), env(safe-area-inset-right));
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #f4f6f8;
+  background: #101214;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  background: radial-gradient(ellipse at 50% -50%, #303437, transparent 74%),
+    repeating-linear-gradient(45deg, #ffffff03 0 2px, transparent 2px 4px), #0c0e10;
+}
+[hidden] { display: none !important; }
+button, input { appearance: none; -webkit-appearance: none; font: inherit; color: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+svg { display: block; width: 100%; height: auto; }
+
+/* Lobby. Only the form can scroll when a landscape keyboard covers the screen. */
+#lobby {
+  height: 100%; overflow: auto; display: flex; touch-action: pan-y;
+  padding: max(15px, env(safe-area-inset-top)) var(--inset) max(15px, env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse at 18% 95%, #83ed3a13, transparent 50%);
+}
+.entry { margin: auto; width: min(100%, 780px); display: grid; grid-template-columns: 1fr 1fr; gap: 6%; align-items: center; }
+.intro { padding-left: 6%; }
+.brand { width: 46px; margin: 0 0 1.3rem; }
+h1 { font-size: clamp(33px, 5.3vw, 52px); line-height: 1.04; letter-spacing: -.055em; margin: 0; font-weight: 670; }
+h1 span { display: block; margin-top: 7px; color: #c1c6c8; font-size: .63em; font-weight: 450; letter-spacing: -.035em; }
+.intro p { margin: 15px 0 0; color: var(--muted); font-size: 14px; }
+#squad { display: block; width: min(224px, 80%); margin-top: 24px; }
+#join { min-width: 0; display: grid; gap: 10px; }
+label { font-size: 14px; font-weight: 560; }
+#join input, .cta {
+  display: block; width: 100%; min-width: 0; height: 46px; padding: 0 15px;
+  border: 1px solid #41474b; border-radius: 10px; background: #0b0d0f; font-size: 16px;
+}
+#join input { user-select: text; -webkit-user-select: text; }
+input::placeholder { color: #858b90; }
+.cta { background: linear-gradient(#b9ff72, #9eee48); color: #122400; border-color: #b7ff6c; font-weight: 650; }
+.cta:active { transform: translateY(1px); }
+.cta:disabled { opacity: .55; }
+#anon { border-color: #66705c; color: var(--green); background: #20271d; }
+.divider { display: flex; gap: 12px; align-items: center; color: var(--muted); font-size: 12px; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: #ffffff23; }
+#notice { font-size: 13px; text-align: center; color: var(--muted); min-height: 1.45em; }
+#notice.warn, .offline #link { color: #ffd288; }
+
+/* Controller shell and status rail */
+#pad {
+  --unit: min(33vw, 68vh, 360px);
+  --unit: min(33vw, 68dvh, 360px);
+  height: 100%; display: flex; flex-direction: column; touch-action: none;
+  background: radial-gradient(ellipse at 50% 45%, #3c434510, transparent 75%),
+    repeating-linear-gradient(-45deg, #ffffff03 0 2px, #0001 2px 4px);
+}
+header {
+  display: flex; gap: 12px; align-items: center; padding: max(8px, env(safe-area-inset-top)) var(--inset) 8px;
+  background: #0b0e10d1; border-bottom: 1px solid #ffffff19; box-shadow: 0 1px 12px #0003;
+}
+#avatar { width: 34px; height: 34px; flex: none; }
+#name { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lives { color: #ff5a68; letter-spacing: 2px; font: 20px/1 Arial, sans-serif; white-space: nowrap; }
+#lives span { color: #484b52; }
+#link { margin-left: auto; display: flex; align-items: center; gap: 9px; white-space: nowrap; color: var(--green); font-size: 13px; }
+#link::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 10px currentColor; }
+#ping { font: 13px var(--mono); color: #c5cbd1; white-space: nowrap; }
+.deck { flex: 1; display: grid; grid-template-columns: 42% 16% 42%; place-items: center; min-height: 0;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#stick, .cluster { position: relative; width: var(--unit); height: var(--unit); }
+#stick { display: grid; place-items: center; cursor: grab; }
+#stick *, .key * { pointer-events: none; }
+.well {
+  position: absolute; width: 84%; height: 84%; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle, #15191b 30%, #262a2d 56%, #080a0d 65%, #44474a 66%, #16181b 70%);
+  box-shadow: 0 2px 2px #ffffff33, 0 -2px 6px #000, 0 9px 18px #0006;
+}
+.well::before {
+  content: ""; position: absolute; inset: -5%; border-radius: 50%;
+  background: repeating-conic-gradient(#e5edef66 0 1deg, transparent 1deg 5deg);
+  -webkit-mask: radial-gradient(transparent 67%, #000 68%); mask: radial-gradient(transparent 67%, #000 68%);
+}
+.well::after {
+  content: ""; position: absolute; inset: 8%; border-radius: 50%; border: 2px solid #aefe645c;
+  box-shadow: 0 0 14px #83ef321a, inset 0 0 22px #83ef320e;
+}
+.moving .well::after { border-color: var(--green); box-shadow: 0 0 16px #80ff4066, inset 0 0 32px #83ef322b; }
+#cap {
+  width: 51%; height: 51%; border-radius: 50%; position: relative; transition: transform 115ms ease-out;
+  background: radial-gradient(circle at 50% 38%, #26282c 46%, transparent 50%),
+    repeating-conic-gradient(#22252a 0 2deg, #393d41 2deg 4deg);
+  box-shadow: inset 0 3px 2px #ffffff3d, inset 0 -5px 9px #0009, 0 7px 0 #111316, 0 14px 22px #000d;
+}
+.moving #cap { transition: none; }
+#cap::before, #cap::after { content: ""; position: absolute; border-radius: 50%; }
+#cap::before { inset: 11%; background: linear-gradient(#13171a, #373b40); box-shadow: inset 0 4px 9px #000b, 0 2px 1px #626569; }
+#cap::after { inset: 47%; background: #0e1012; box-shadow: 0 1px 1px #ffffff5c; }
+
+/* Four separately addressable pointers and the segmented Guide light */
+.guide { text-align: center; position: relative; color: var(--green); }
+.ring {
+  width: calc(var(--unit) * .29); aspect-ratio: 1; margin: auto; display: grid; place-items: center;
+  border-radius: 50%; background: repeating-conic-gradient(from 43deg, #121517 0 4deg, currentColor 4deg 90deg);
+  box-shadow: 0 0 0 5px #090b0c, 0 0 0 6px #55585b, 0 5px 13px 3px #000a, 0 0 28px -8px currentColor;
+}
+.ring div {
+  width: 87%; height: 87%; padding: 18%; border-radius: 50%; border: 2px solid #16191a;
+  background: linear-gradient(#484d51, #202428 65%, #34383a); box-shadow: inset 0 2px 2px #ffffff59;
+}
+.guide strong { display: block; font-size: clamp(14px, 2.2vw, 21px); letter-spacing: -.04em; color: #dce1e3; margin: 17px 0 3px; white-space: nowrap; }
+#hint { font-size: 12px; white-space: nowrap; color: var(--muted); }
+#pad.hit .guide { color: #ff3847; }
+#pad.out .guide, #pad.offline .guide { color: #484d50; }
+#pad.out #hint { color: #ffda63; }
+.key {
+  position: absolute; width: 29%; height: 29%; margin: -14.5%; border: 0; padding: 0; border-radius: 50%;
+  box-shadow: 0 0 0 4px #080a0b, 0 2px 0 5px #ffffff30, 0 8px 12px #0009;
+  background: #0b0c0d; font-size: calc(var(--unit) * .125);
+}
+.key span {
+  position: absolute; inset: 0; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse 64% 30% at 50% 15%, #ffffffe6, #ffffff22 85%, transparent 90%),
+    radial-gradient(ellipse 85% 95% at 50% 33%, var(--light), var(--color) 54%, var(--dark) 78%, #141519 98%);
+  box-shadow: inset 0 2px 2px #fff9, inset 0 -3px 6px #0007, 0 0 13px -5px var(--color);
+  color: var(--ink); font-weight: 800; line-height: 1; text-shadow: 0 1px 1px #ffffff78;
+  transition: transform 65ms, filter 65ms;
+}
+.key small { margin-top: 2px; font-size: clamp(10px, calc(var(--unit) * .045), 14px); font-weight: 700; }
+.key.down span { transform: scale(.91); filter: brightness(1.22); }
+#dash { left: 50%; top: 85%; --light: #cbff88; --color: #75dc15; --dark: #22640a; --ink: #102f02; }
+#focus { left: 85%; top: 50%; --light: #ff9884; --color: #ff4434; --dark: #8b120e; --ink: #530604; }
+#emote { left: 15%; top: 50%; --light: #9ee4ff; --color: #2aa3ff; --dark: #084d98; --ink: #062955; }
+#respawn { left: 50%; top: 15%; --light: #fff78c; --color: #ffce1a; --dark: #a75e02; --ink: #492b00; }
+#dash::before {
+  content: ""; position: absolute; inset: -5px; border-radius: 50%;
+  background: conic-gradient(var(--green) var(--ready, 0%), #1a261e 0);
+  opacity: var(--cooling, 0);
+}
+#dash.cooling span { filter: saturate(.45) brightness(.72); }
+.out .key:not(#respawn) { opacity: .45; }
+.out #respawn { box-shadow: 0 0 0 4px #ffca38, 0 0 25px #ffca3888; }
+#rotate { display: none; }
+@media (orientation: portrait), (max-width: 560px) {
+  .entry { max-width: 370px; grid-template-columns: 1fr; gap: 28px; }
+  .intro { text-align: center; padding: 0; }
+  .brand { margin: 0 auto 15px; width: 40px; }
+  #squad { margin: 18px auto 0; width: 175px; }
+  header { gap: 7px; padding-left: 12px; padding-right: 12px; }
+  #link { gap: 5px; font-size: 12px; }
+  #name { font-size: 14px; }
+  #lives { font-size: 16px; letter-spacing: 0; }
+  #avatar { width: 28px; height: 28px; }
+}
+@media (orientation: portrait) {
+  #pad { --unit: min(63vw, 36vh, 330px); }
+  .deck { display: flex; flex-direction: column; justify-content: center; gap: 4vh; position: relative; padding: 0 5vw env(safe-area-inset-bottom); }
+  #stick { order: 2; align-self: flex-start; }
+  .cluster { align-self: flex-end; }
+  .guide { position: absolute; top: 24%; left: 18%; transform: translate(-50%, -50%); }
+  #rotate:not([hidden]) {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: #0d1012fa; text-align: center;
+  }
+  #rotate h2 { font-size: 24px; margin: 24px 0 6px; }
+  #rotate p { color: var(--muted); margin: 0 0 24px; }
+  #rotate svg { width: 86px; color: var(--green); }
+  #rotate button { width: auto; padding: 0 26px; }
+}
+@media (orientation: landscape) and (max-height: 355px) {
+  #join { gap: 7px; }
+  #join input, .cta { height: 39px; }
+  #pad { --unit: min(32vw, 65vh); }
+  header { padding-top: 5px; padding-bottom: 5px; }
+  #avatar { width: 28px; height: 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #cap, .key span { transition: none; }
+}
+</style>
+</head>
+<body>
+<main id="lobby">
+  <div class="entry">
+    <section class="intro">
+      <div class="brand" aria-hidden="true"><!--@logo-mark--></div>
+      <h1>Grok Build <span>Hackathon Wuhan</span></h1>
+      <p>手机变手柄，和现场玩家一起躲弹幕</p>
+      <canvas id="squad" width="448" height="96" aria-hidden="true"></canvas>
+    </section>
+    <form id="join">
+      <label for="email">Luma 报名邮箱</label>
+      <input id="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" placeholder="you@example.com" required>
+      <button class="cta" type="submit">认领角色并加入</button>
+      <div class="divider">或</div>
+      <input id="nickname" type="text" aria-label="匿名昵称" maxlength="16" autocomplete="off" placeholder="昵称（留空自动分配）">
+      <button class="cta" id="anon" type="button">匿名模式直接进入</button>
+      <div role="status" id="notice">正在连接游戏服务器…</div>
+    </form>
+  </div>
+</main>
+<main id="pad" hidden>
+  <header>
+    <canvas id="avatar" width="80" height="80" aria-hidden="true"></canvas>
+    <strong id="name"></strong>
+    <div id="lives">♥♥♥<span></span></div>
+    <span id="link" role="status"></span><span id="ping">– ms</span>
+  </header>
+  <div class="deck">
+    <div id="stick" aria-label="摇杆移动">
+      <div class="well"></div><div id="cap"></div>
+    </div>
+    <section class="guide">
+      <div class="ring" aria-hidden="true"><div><!--@logo-mark--></div></div>
+      <strong>Grok Build</strong>
+      <div id="hint" role="status">摇杆移动 · 看大屏</div>
+    </section>
+    <section class="cluster" aria-label="动作按键">
+      <button class="key" id="respawn"><span>Y<small>复活</small></span></button>
+      <button class="key" id="emote"><span>X<small>气泡</small></span></button>
+      <button class="key" id="focus"><span>B<small>慢移</small></span></button>
+      <button class="key" id="dash"><span>A<small>冲刺</small></span></button>
+    </section>
+  </div>
+  <section id="rotate">
+    <svg viewBox="0 0 96 78" stroke="currentColor" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="8" y="31" width="80" height="42" rx="7"/><path d="M78 46v12M18 19q9-22 40-10l10 6m-2-12 2 12-13 1"/>
+    </svg>
+    <h2>请横屏握持</h2>
+    <p>左手移动，右手闪避，抬头看大屏</p>
+    <button class="cta" id="continue">继续竖屏游玩</button>
+  </section>
+</main>
+<!--AVATAR-->
+<!--SOCKET_IO-->
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const lobby = $('lobby'), pad = $('pad'), stick = $('stick'), cap = $('cap');
+  const squad = $('squad').getContext('2d');
+  [14, 31, 7, 18, 43].forEach((id, i) => drawAvatar(squad, id, 40 + 92 * i, 48, i === 2 ? 80 : 64));
+  function notify(text, warn = false) {
+    $('notice').textContent = text;
+    $('notice').classList.toggle('warn', warn);
+  }
+  const target = new URLSearchParams(location.search).get('gameServer') || location.origin;
+  let server;
+  try {
+    server = new URL(target);
+    if (!/^https?:$/.test(server.protocol) || server.username || server.password) throw new Error();
+  } catch {
+    notify('请扫描大屏上的二维码，重新打开手柄。', true);
+    return;
+  }
+  const host = server.hostname;
+  const local = host === 'localhost' || host.endsWith('.local') || host === '[::1]' ||
+    /^\[f([cd]|e[89ab])/.test(host) || (/^\d+\.\d+\.\d+\.\d+$/.test(host) &&
+      /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(host));
+  const network = local ? '局域网' : '公网';
+  // Prefer a direct WebSocket, while still allowing long polling behind a proxy.
+  const socket = io(server.origin, { transports: ['websocket', 'polling'], tryAllTransports: true });
+  const storageKey = 'grok-build:controller:' + server.origin;
+  let resumeToken = '', ready = false, joining = false, lives = 3, hitTimer;
+  try { resumeToken = sessionStorage.getItem(storageKey) || ''; } catch {}
+  const errors = {
+    NOT_SYNCED: '签到尚未同步，请稍后重试，或直接匿名进入。',
+    IN_USE: '这个角色已在线，请检查原手柄，或匿名进入。',
+    FULL: '竞技场已满，请稍后再试。',
+    RATE_LIMIT: '操作太快，请稍等片刻再试。',
+    SESSION_EXPIRED: '上次连接已过期，请重新加入。',
+    INVALID: '请检查邮箱或昵称后重试。'
+  };
+  function setBusy(value) {
+    joining = value;
+    for (const button of $('join').querySelectorAll('button')) button.disabled = value;
+  }
+  function saveToken(value) {
+    resumeToken = value;
+    try {
+      if (value) sessionStorage.setItem(storageKey, value);
+      else sessionStorage.removeItem(storageKey);
+    } catch {}
+  }
+  function join(credentials) {
+    if (joining || ready) return;
+    if (!socket.connected) {
+      notify('正在重连，请稍候再试。', true);
+      socket.connect();
+      return;
+    }
+    setBusy(true);
+    notify(credentials.resumeToken ? '恢复手柄中…' : '正在加入…');
+    socket.timeout(5000).emit('player:join', credentials, (err, result) => {
+      setBusy(false);
+      if (err) {
+        if (socket.connected) {
+          // An ack may be lost after the server has already assigned this socket.
+          socket.disconnect().connect();
+        }
+        notify('连接中断，正在重连…', true);
+        return;
+      }
+      if (!result?.ok) {
+        if (credentials.resumeToken) saveToken('');
+        pad.hidden = true;
+        lobby.hidden = false;
+        notify(errors[result?.code] || '暂时无法加入，请稍后重试。', true);
+        return;
+      }
+      saveToken(result.resumeToken);
+      ready = true;
+      document.activeElement?.blur();
+      $('email').value = '';
+      $('name').textContent = result.name;
+      const ctx = $('avatar').getContext('2d');
+      ctx.clearRect(0, 0, 80, 80);
+      drawAvatar(ctx, result.id, 40, 40, 76);
+      $('link').textContent = network;
+      pad.classList.remove('offline');
+      lobby.hidden = true;
+      pad.hidden = false;
+      measure();
+    });
+  }
+  $('join').onsubmit = e => { e.preventDefault(); join({ email: $('email').value.trim() }); };
+  $('anon').onclick = () => join({ name: $('nickname').value.trim() });
+  $('nickname').onkeydown = e => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $('anon').click(); }
+  };
+  $('continue').onclick = () => { $('rotate').hidden = true; };
+  socket.on('connect', () => {
+    if (resumeToken) join({ resumeToken });
+    else notify(network + '已连接 · 签到后可用邮箱认领角色');
+  });
+  socket.on('connect_error', () => notify('暂时无法连接，请检查网络，正在重试…', true));
+  socket.on('disconnect', reason => {
+    ready = false;
+    releaseAll();
+    $('link').textContent = '重连中…';
+    $('ping').textContent = '– ms';
+    pad.classList.add('offline');
+    notify('连接中断，正在重连…', true);
+    if (reason === 'io server disconnect') socket.connect();
+  });
+  function measure() {
+    if (!ready || document.hidden) return;
+    const start = performance.now();
+    socket.timeout(4000).emit('latency', err => {
+      if (ready) $('ping').textContent = err ? '– ms' : Math.round(performance.now() - start) + ' ms';
+    });
+  }
+  setInterval(measure, 2500);
+
+  socket.on('self', state => {
+    if (!ready) return;
+    if (state.name && $('name').textContent !== state.name) $('name').textContent = state.name;
+    if (state.lives < lives) {
+      pad.classList.add('hit');
+      clearTimeout(hitTimer);
+      hitTimer = setTimeout(() => pad.classList.remove('hit'), 440);
+    }
+    if (lives !== state.lives) {
+      lives = state.lives;
+      $('lives').firstChild.nodeValue = '♥'.repeat(lives);
+      $('lives').lastChild.textContent = '♥'.repeat(3 - lives);
+      $('lives').setAttribute('aria-label', '剩余 ' + lives + ' 条命');
+      pad.classList.toggle('out', lives === 0);
+    }
+    const hint = lives ? (input.focus ? '精准慢移中' : '摇杆移动 · 看大屏') : '已淘汰 · 按 Y 复活';
+    if ($('hint').textContent !== hint) $('hint').textContent = hint;
+    const dash = $('dash');
+    dash.classList.toggle('cooling', state.dashCd > 0);
+    dash.style.setProperty('--cooling', state.dashCd > 0 ? 1 : 0);
+    dash.style.setProperty('--ready', Math.max(0, 1 - state.dashCd / 1.5) * 100 + '%');
+  });
+
+  const input = { x: 0, y: 0, focus: false };
+  let pointer = null, origin;
+  function send() {
+    if (ready && socket.connected) socket.volatile.emit('input', input);
+  }
+  setInterval(() => { if (ready && !document.hidden) send(); }, 1000 / 20);
+  function move(e) {
+    if (pointer !== e.pointerId) return;
+    const dx = e.clientX - origin.x, dy = e.clientY - origin.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const distance = Math.min(1, length / origin.radius);
+    const magnitude = Math.max(0, (distance - .1) / .9);
+    input.x = dx / length * magnitude;
+    input.y = dy / length * magnitude;
+    const offset = distance * origin.radius / length;
+    cap.style.transform = 'translate(' + dx * offset + 'px,' + dy * offset + 'px)';
+  }
+  stick.onpointerdown = e => {
+    if (!ready || pointer !== null) return;
+    e.preventDefault();
+    pointer = e.pointerId;
+    stick.setPointerCapture(pointer);
+    const box = stick.getBoundingClientRect();
+    origin = { x: box.left + box.width / 2, y: box.top + box.height / 2, radius: box.width * .24 };
+    stick.classList.add('moving');
+    move(e);
+    send();
+  };
+  stick.onpointermove = move;
+  function center() {
+    pointer = null;
+    stick.classList.remove('moving');
+    cap.style.transform = '';
+    input.x = input.y = 0;
+  }
+  stick.onpointerup = stick.onpointercancel = stick.onlostpointercapture = e => {
+    if (e.pointerId === pointer) { center(); send(); }
+  };
+  const held = new Map();
+  function press(button) {
+    if (!ready) return;
+    if (button.id === 'focus') { input.focus = true; send(); }
+    else if ((button.id === 'respawn') === (lives === 0)) {
+      send();
+      socket.emit('action', button.id);
+    }
+  }
+  for (const button of document.querySelectorAll('.key')) {
+    button.onpointerdown = e => {
+      e.preventDefault();
+      if (!ready || held.has(button)) return;
+      held.set(button, e.pointerId);
+      button.setPointerCapture(e.pointerId);
+      button.classList.add('down');
+      press(button);
+    };
+    button.onpointerup = button.onpointercancel = button.onlostpointercapture = e => {
+      if (held.get(button) !== e.pointerId) return;
+      held.delete(button);
+      button.classList.remove('down');
+      if (button.id === 'focus') { input.focus = false; send(); }
+    };
+  }
+  function releaseAll() {
+    center();
+    for (const button of held.keys()) button.classList.remove('down');
+    held.clear();
+    input.focus = false;
+    send();
+  }
+  window.addEventListener('blur', releaseAll);
+  window.addEventListener('resize', releaseAll);
+  window.addEventListener('pagehide', releaseAll);
+  document.addEventListener('visibilitychange', () => {
+    releaseAll();
+    if (!document.hidden && !socket.connected) socket.connect();
+  });
+  pad.addEventListener('contextmenu', e => e.preventDefault());
+  pad.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+  document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
+})();
+</script>
+</body>
+</html>

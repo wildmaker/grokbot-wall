@@ -1,7 +1,11 @@
 node_modules
 dist
-data/state.json
-data/state.backup-*.json
+data/*
+!data/codes.example.json
 .env
+.env.*
+*.env
 screenshots
 .git
+.omx
+cloudflared

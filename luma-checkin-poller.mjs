@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { createGameSync } from './game-sync.mjs';
 import { resolveEvent } from './luma-event.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -291,6 +292,8 @@ function usage() {
     '  LUMA_CHECKIN_NOTIFY_WALL=0         Do not POST new guests to the wall',
     '  WALL_URL=http://127.0.0.1:8787     Wall server base URL',
     '  WALL_TOKEN=<token>                 Needed when the wall is protected',
+    '  GAME_SERVER_URL=<origin>           Push new check-ins to the game server',
+    '  GAME_SYNC_TOKEN=<token>            Bearer token for game sync',
   ].join('\n');
 }
 
@@ -344,6 +347,7 @@ async function main() {
   const wallUrl = process.env.WALL_URL || `http://127.0.0.1:${process.env.PORT || 8787}`;
   const wallToken = process.env.WALL_TOKEN || '';
   const wall = { wallUrl, wallToken };
+  const gameSync = createGameSync();
 
   if (args.has('--status')) {
     let cached = {};
@@ -479,6 +483,7 @@ async function main() {
         latest: result.cache.latest,
       });
     }
+    gameSync.enqueue(result.newGuests);
     for (const guest of result.newGuests) {
       try {
         if (notifyWallEnabled) await notifyWall(guest, { wallUrl, wallToken });
@@ -517,6 +522,7 @@ async function main() {
   let lastResyncAt = 0;
   const resync = async resyncAt => {
     const guests = await fetchCheckedInGuests({ page, eventId, all: true });
+    gameSync.enqueue(guests);
     for (const guest of [...guests].reverse()) {
       // whoever checked in AFTER the reset click is a real new check-in and gets the welcome; everyone earlier is just restored
       const silent = new Date(guest.checkedInAt).getTime() < resyncAt;

@@ -132,6 +132,77 @@ npm run checkins:login    # 登录 Luma，保存会话
 
 右下角 **设置** 按钮（或按 `D`）：搜索来宾、查看兑换码和二维码、重发邮件、收回兑换码、手动签到（`M`）、导出 CSV（`Shift+E`）、设置（活动链接、发码模式、轮询间隔），顶部的 **重置** 按钮清空名单并重新读取一次 Luma 已签到名单。
 
+## 混合部署架构指南
+
+现场电脑运行签到台和 Luma 轮询。游戏服只接收已签到者的邮箱、展示名和签到时间。大屏和手机通过 Socket.IO 连接同一个游戏进程。签到台的兑换码、Luma 会话、邮箱服务密钥和本地名单文件均留在现场。
+
+### 1. 准备游戏服
+
+本机试运行时，在已安装依赖的仓库执行以下命令。公开大屏必须使用 `--no-codes` 构建，游戏服会检查这个标记。两个进程共用仓库时，用 `npm run serve` 启动签到台，避免 `npm start` 重新生成含兑换码的页面。
+
+```sh
+npm run build -- --no-codes
+npm run game-server
+```
+
+打开 `http://localhost:3100/?mode=game` 查看竞技场。用手机扫二维码或访问游戏服的 `/play`。默认端口为 3100。纯静态文件可用于预览默认签到动画，多人游戏需要运行中的游戏服。
+
+公网部署时，在服务器上构建独立镜像。以下命令从部署环境传入两个独立随机密钥。先用密钥管理工具设置它们，勿把包含 Luma 密钥的本地 `.env` 整份交给容器。
+
+```sh
+: "${GAME_SYNC_TOKEN:?请先设置同步密钥}" "${GAME_WALL_TOKEN:?请先设置大屏控制密钥}"
+docker build -f Dockerfile.game-server -t grok-build-game .
+docker run -d --name grok-build-game --restart unless-stopped \
+  -p 127.0.0.1:3100:3100 -e GAME_SYNC_TOKEN -e GAME_WALL_TOKEN \
+  -e PUBLIC_GAME_URL=https://game.example.org grok-build-game
+```
+
+将示例域名替换成你的域名。HTTPS 反向代理将整个域名转发到 `http://127.0.0.1:3100`，为 `/socket.io/` 启用 WebSocket Upgrade。单场活动运行一个游戏进程。游戏状态和邮箱白名单保存在内存中，重启后需要补同步。公网务必配置 `GAME_SYNC_TOKEN`，未设置时同步接口只接受本机开发请求，反向代理可能使外部流量看起来来自本机。建议同时设置 `GAME_WALL_TOKEN` 限制模拟签到和重置波次。
+
+### 2. 在现场电脑连接游戏服
+
+保留本场的 `LUMA_EVENT_URL` 和 `WALL_TOKEN`，在本地 `.env` 增加以下配置。所有游戏地址只填协议、主机和可选端口，地址中不要放密码、路径或查询参数。
+
+```dotenv
+WALL_URL=http://127.0.0.1:8787
+GAME_SERVER_URL=https://game.example.org
+GAME_SYNC_TOKEN=<与游戏服相同的同步密钥>
+```
+
+```sh
+npm run build -- --no-codes
+npm run serve          # 终端 1
+npm run checkins:on    # 终端 2，首次使用先运行 npm run checkins:login
+```
+
+1. 打开 `http://localhost:8787/?key=<WALL_TOKEN>#wallToken=<GAME_WALL_TOKEN>`，按 D 开启轮询。未启用对应保护时可省略该参数。切勿把同步密钥填到浏览器中。
+2. 按 G 往返默认签到墙和游戏，或打开 `/?mode=game&key=<WALL_TOKEN>#wallToken=<GAME_WALL_TOKEN>` 直接进入。大屏自动读取本地 `/api/game-server`，可用 `&gameServer=https%3A%2F%2Fgame.example.org` 临时指定连接地址。该参数只影响这块大屏。
+3. 新签到会自动投放像素小人。手机扫码后用报名邮箱认领，也可以匿名加入。无邮箱的手动签到只保留在本地，此时请走匿名入口。游戏中 A 冲刺、按住 B 慢移、X 发气泡、Y 淘汰后复活。
+
+### 3. 局域网优先与现场检查
+
+在现场电脑运行游戏服，可将 `GAME_SERVER_URL` 设为 `http://127.0.0.1:3100`（签到台和大屏均在该电脑），将 `LAN_GAME_URL` 设为手机可以访问的地址，如 `http://192.168.1.20:3100`。其他电脑上的大屏也应使用可达的局域网地址。确认手机和主机在同一网络、无线客户端可互访且防火墙允许 3100 端口。局域网 HTTP 适合可信网络彩排，正式收集邮箱建议使用 HTTPS。
+
+二维码依次选择显式 `LAN_GAME_URL`、`PUBLIC_GAME_URL`、自动探测的局域网地址，指向对应的 `/play`。云端部署通常留空 `LAN_GAME_URL`。仅当局域网地址也能通往**同一进程**时才设置它。两台独立运行的游戏服不会共享战局。
+
+- 游戏服 `GET /health` 查看模拟耗时和玩家数，`GET /api/game/config` 核对二维码入口，`GET /api/checkins/summary` 查看脱敏统计。
+- 本地签到台 `GET /api/game-sync-status` 返回本进程的开关、待发人数和最近一次结果。轮询脚本也独立推送，结果见该终端的 `[game-sync]` 日志。游戏服按邮箱去重。每批超时 3 秒，失败后再试两次，本地签到照常进行。留空 `GAME_SERVER_URL` 可关闭同步。
+- 首次轮询只建基线。游戏服重启、漏同步或需要补发已有名单时，可向本地签到台发送下方请求，重发已保存的签到记录并让正在运行的轮询脚本从 Luma 补齐。此操作保留本地记录。切换活动时也应更换或重启游戏进程，清除上一场的名单。
+
+```sh
+# 已设置 WALL_TOKEN 时，先将它导出到当前终端环境
+curl -H "x-wall-key: $WALL_TOKEN" http://127.0.0.1:8787/api/game-sync-status
+curl -X POST -H "x-wall-key: $WALL_TOKEN" http://127.0.0.1:8787/resync
+```
+
+### 4. 彩排百人并发
+
+使用独立的本地游戏服运行 `npm run loadtest`。默认连接 `http://127.0.0.1:<GAME_PORT>`，也可用 `npm run loadtest -- https://game-test.example.org` 指向受信任的测试服，脚本会将本地配置的同步密钥发送到该地址。它会写入 50 条测试签到并连接 100 位玩家，持续 6 秒。报告包含加入数、掉线数、快照数、个人状态包数及模拟耗时。测试后重启该游戏服以清除测试名单，勿在正式战局运行。
+
+无法监听端口时，Node.js 22.6+ 可运行 `npm run loadtest -- --in-memory`。这会启动独立的临时战局，100 个 Socket.IO 客户端通过内存流完成 HTTP 握手、WebSocket 升级和收发。结果只反映同进程内的协议与模拟性能，现场网络延迟需另行测试。
+
+用 `npm test` 运行规则、接入和同步测试。详细事件和快照格式见 [游戏接口](docs/game-protocol.md)。
+
 ## 部署到服务器（可选）
 
 只部署「服务 + 欢迎墙」。轮询脚本仍须在能弹出 Chrome、已登录 Luma 的电脑上跑，并把 `.env` 里的 `WALL_URL` 指到服务器。
@@ -156,7 +227,11 @@ docker compose up -d --build                      # 服务监听 127.0.0.1:8787
 | --- | --- |
 | `F` | 全屏 |
 | `D` / `M` / `Shift+E` | 控制台 / 手动签到 / 导出 CSV |
-| `Space` | 仅演示模式：模拟一次签到 |
+| `G` | 切换默认签到墙和游戏 |
+| `Space` | 默认演示模式模拟签到，游戏模式模拟玩家入场 |
+| `WASD` / 方向键 | 游戏中加入本地试玩并移动 |
+| `Shift` / `B` / `X` / `Y` | 游戏中冲刺 / 慢移 / 气泡 / 复活 |
+| `R` | 游戏中重置波次 |
 
 `?demo` 假数据 · `?demo&noauto&burst=5` 连续模拟五人签到后待机 · `?desk` 打开页面即展开控制台 · `?cell=22` 更大字号 · `?fine=2` 标志字符密度（1–4） · `?headline=…` 覆盖标题 · `?style=3&color=2&hold` 选择字符样式和颜色，待机时固定正面 · `?raw` 不带 ASCII 的 3D 场景。
 
@@ -166,15 +241,19 @@ docker compose up -d --build                      # 服务监听 127.0.0.1:8787
 
 ```
 src/index.html           欢迎墙页面（three.js 和 qrcode-generator 构建时内联）
+src/play.html            横屏虚拟手柄
+game-server.mjs          权威游戏服和游戏静态页
+game-sync.mjs            签到台与轮询脚本共用的异步推送
+scripts/loadtest-100.mjs 百人压测
 assets/brand/            官方 SVG，构建内联白色图形标和字标，运行时挤出图形标路径
 serve.mjs                服务：静态页、名单、发码、邮件队列、webhook
 luma-checkin-poller.mjs  组织者电脑上的 Luma 轮询脚本
 luma-event.mjs           把 Luma 链接/slug 解析成活动 id 和标题
-build.mjs                构建 → dist/index.html（--no-codes 生成不含码的公开版）
+build.mjs                构建 → dist/index.html 和 dist/play.html（--no-codes 生成不含码的公开版）
 tunnel.mjs, hook-relay.mjs  笔记本模式：cloudflared 临时隧道 + 仅暴露 webhook
 data/                    codes.json、state.json、check-in-cache.json、archive/
 ```
 
 ## 致谢
 
-three.js（MIT）和 qrcode-generator（MIT）放在 `src/vendor/`。邮件头图来自 Grok Bot 品牌素材。
+three.js（MIT）和 qrcode-generator（MIT）放在 `src/vendor/`。
