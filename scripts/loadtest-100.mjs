@@ -24,6 +24,7 @@ export async function runLoadtest(url, { gamePort = 3100, agent, request = fetch
 
   const clients = [], errors = [], received = new Uint32Array(CLIENTS);
   let connected = 0, joined = 0, disconnected = 0, snapshots = 0, selfPackets = 0, inputs = 0;
+  let peakShots = 0, lastHit = 0, ranked = 0;
   try {
     const results = await Promise.allSettled(Array.from({ length: CLIENTS }, async (_, i) => {
       const s = io(target, { agent, forceNew: true, reconnection: false, transports: ['websocket'], timeout: 8000, autoConnect: false });
@@ -31,7 +32,12 @@ export async function runLoadtest(url, { gamePort = 3100, agent, request = fetch
       s.on('disconnect', reason => { disconnected++; errors.push(reason); });
       s.on('error', err => errors.push(String(err)));
       s.on('self', () => { received[i]++; selfPackets++; });
-      s.on('snapshot', () => snapshots++);
+      s.on('snapshot', ({ playerBullets, playerHits, leaderboard }) => {
+        snapshots++;
+        peakShots = Math.max(peakShots, playerBullets?.length || 0);
+        lastHit = playerHits?.at(-1)?.[0] ?? lastHit;
+        ranked = leaderboard?.length || 0;
+      });
       await new Promise((resolve, reject) => {
         s.once('connect', resolve);
         s.once('connect_error', reject);
@@ -53,6 +59,7 @@ export async function runLoadtest(url, { gamePort = 3100, agent, request = fetch
           if (!s.connected) continue;
           const angle = Math.random() * Math.PI * 2;
           s.emit('input', { x: Math.cos(angle), y: Math.sin(angle), focus: Math.random() < .1 });
+          if (n % 4 === 1) s.emit('action', 'fire');
           inputs++;
         }
         await sleep(Math.max(0, start + n * 1000 / HZ - performance.now()));
@@ -62,10 +69,11 @@ export async function runLoadtest(url, { gamePort = 3100, agent, request = fetch
     if (!response.ok) throw new Error('健康检查失败 HTTP ' + response.status);
     const health = await response.json();
     const { tickAvgMs, tickP95Ms } = health;
-    const report = { connected, joined, disconnected, snapshots, selfPackets, inputs, tickAvgMs, tickP95Ms };
+    const report = { connected, joined, disconnected, snapshots, selfPackets, inputs, peakShots, lastHit, ranked, tickAvgMs, tickP95Ms };
     console.log('Grok Build · ' + SECONDS + 's · ' + HZ + ' Hz · 50 邮箱认领 + 50 匿名');
     console.table(report);
     if (received.some(n => n < 2)) errors.push('部分手柄未持续收到个人状态');
+    if (!peakShots || !lastHit || ranked !== 8) errors.push('大屏未收到玩家子弹、命中或完整榜单');
     if (connected !== CLIENTS || joined !== CLIENTS || disconnected || errors.length || snapshots < 2 ||
         health.online !== CLIENTS || !Number.isFinite(tickAvgMs) || !Number.isFinite(tickP95Ms)) {
       throw new Error('百人压测未通过。' + [...new Set(errors)].slice(0, 3).join(' / '));

@@ -36,12 +36,15 @@ export class CheckinStore {
       const parsed = Date.parse(row.checkedInAt);
       const checkedInAt = Number.isFinite(parsed) ? parsed : previous?.checkedInAt ?? Date.now();
       if (previous && checkedInAt < previous.checkedInAt) continue;
-      this.records.set(email, { id, name, checkedInAt });
+      // Keep the same score across syncs, evictions and later claims.
+      const record = previous ?? { id, bestSurvivalMs: 0 };
+      Object.assign(record, { name, checkedInAt });
+      this.records.set(email, record);
       const current = this.game.players.get(id);
       if (current) current.name = name;
       if (previous) continue;
       added++;
-      if (this.game.add(id, name, 'checkin')) this.arrival({ id, name });
+      if (this.game.add(id, name, 'checkin', record)) this.arrival({ id, name });
     }
     return { ok: true, added, syncedCheckins: this.records.size };
   }
@@ -70,7 +73,7 @@ export class CheckinStore {
       p = this.game.players.get(record.id);
       if (p?.socket) return error('IN_USE', '该角色已在另一台设备上游玩。');
       if (!p) {
-        p = this.game.add(record.id, record.name, 'checkin');
+        p = this.game.add(record.id, record.name, 'checkin', record);
         if (p) this.arrival({ id: p.id, name: p.name });
       }
     } else {

@@ -157,7 +157,7 @@ header {
 .key.down span { transform: scale(.91); filter: brightness(1.22); }
 #dash { left: 50%; top: 85%; --light: #cbff88; --color: #75dc15; --dark: #22640a; --ink: #102f02; }
 #focus { left: 85%; top: 50%; --light: #ff9884; --color: #ff4434; --dark: #8b120e; --ink: #530604; }
-#emote { left: 15%; top: 50%; --light: #9ee4ff; --color: #2aa3ff; --dark: #084d98; --ink: #062955; }
+#fire { left: 15%; top: 50%; --light: #9ee4ff; --color: #2aa3ff; --dark: #084d98; --ink: #062955; }
 #respawn { left: 50%; top: 15%; --light: #fff78c; --color: #ffce1a; --dark: #a75e02; --ink: #492b00; }
 #dash::before {
   content: ""; position: absolute; inset: -5px; border-radius: 50%;
@@ -216,7 +216,7 @@ header {
     <section class="intro">
       <div class="brand" aria-hidden="true"><!--@logo-mark--></div>
       <h1>Grok Build <span>Hackathon Wuhan</span></h1>
-      <p>手机变手柄，和现场玩家一起躲弹幕</p>
+      <p>手机变手柄，躲弹幕、打 BOSS</p>
       <canvas id="squad" width="448" height="96" aria-hidden="true"></canvas>
     </section>
     <form id="join">
@@ -245,11 +245,11 @@ header {
     <section class="guide">
       <div class="ring" aria-hidden="true"><div><!--@logo-mark--></div></div>
       <strong>Grok Build</strong>
-      <div id="hint" role="status">摇杆移动 · 看大屏</div>
+      <div id="hint" role="status">摇杆移动 · 按住 X 连发</div>
     </section>
     <section class="cluster" aria-label="动作按键">
       <button class="key" id="respawn"><span>Y<small>复活</small></span></button>
-      <button class="key" id="emote"><span>X<small>气泡</small></span></button>
+      <button class="key" id="fire"><span>X<small>射击 FIRE</small></span></button>
       <button class="key" id="focus"><span>B<small>慢移</small></span></button>
       <button class="key" id="dash"><span>A<small>冲刺</small></span></button>
     </section>
@@ -259,7 +259,7 @@ header {
       <rect x="8" y="31" width="80" height="42" rx="7"/><path d="M78 46v12M18 19q9-22 40-10l10 6m-2-12 2 12-13 1"/>
     </svg>
     <h2>请横屏握持</h2>
-    <p>左手移动，右手闪避，抬头看大屏</p>
+    <p>左手移动，右手射击或闪避，抬头看大屏</p>
     <button class="cta" id="continue">继续竖屏游玩</button>
   </section>
 </main>
@@ -361,6 +361,7 @@ header {
       }
       saveToken(result.resumeToken);
       playerId = result.id;
+      input.round = result.round;
       lives = bossState = undefined;
       ready = true;
       document.activeElement?.blur();
@@ -407,6 +408,13 @@ header {
 
   socket.on('self', state => {
     if (!ready || state.id !== playerId) return;
+    if (input.round !== state.round) {
+      input.round = state.round;
+      releaseAll();
+      clearTimeout(hitTimer);
+      pad.classList.remove('hit');
+      lastWarning = -Infinity;
+    }
     if (state.name && $('name').textContent !== state.name) $('name').textContent = state.name;
     if (state.lives < lives) {
       vibrate(state.lives ? [60, 40, 90] : [120, 50, 120]);
@@ -422,14 +430,17 @@ header {
       vibrate([25, 35, 25]);
     }
     bossState = state.bossState;
+    if (bossState === 'defeated') release(fire);
     if (lives !== state.lives) {
       lives = state.lives;
       $('lives').firstChild.nodeValue = '♥'.repeat(lives);
       $('lives').lastChild.textContent = '♥'.repeat(3 - lives);
       $('lives').setAttribute('aria-label', '剩余 ' + lives + ' 条命');
       pad.classList.toggle('out', lives === 0);
+      if (!lives) release(fire);
     }
-    const hint = lives ? (input.focus ? '精准慢移中' : '摇杆移动 · 看大屏') : '已淘汰 · 按 Y 复活';
+    const hint = bossState === 'defeated' ? 'BOSS 已击破 · 等待重置'
+      : lives ? (input.focus ? '精准慢移中' : '摇杆移动 · 按住 X 连发') : '已淘汰 · 按 Y 复活';
     if ($('hint').textContent !== hint) $('hint').textContent = hint;
     const dash = $('dash');
     dash.classList.toggle('cooling', state.dashCd > 0);
@@ -475,20 +486,33 @@ header {
   stick.onpointerup = stick.onpointercancel = stick.onlostpointercapture = e => {
     if (e.pointerId === pointer) { center(); send(); }
   };
-  const held = new Map();
+  const held = new Map(), fire = $('fire');
+  let fireTimer;
+  function shoot() {
+    if (!ready || !socket.connected || !lives || document.hidden) return;
+    socket.emit('action', 'fire', input.round);
+    vibrate(15);
+    fireTimer = setTimeout(shoot, 250);
+  }
   function press(button) {
-    if (!ready) return;
+    if (button === fire) return shoot();
     vibrate(15);
     if (button.id === 'focus') { input.focus = true; send(); }
     else if ((button.id === 'respawn') === (lives === 0)) {
       send();
-      socket.emit('action', button.id);
+      socket.emit('action', button.id, input.round);
     }
+  }
+  function release(button) {
+    if (!held.delete(button)) return;
+    button.classList.remove('down');
+    if (button === fire) clearTimeout(fireTimer);
+    if (button.id === 'focus') input.focus = false;
   }
   for (const button of document.querySelectorAll('.key')) {
     button.onpointerdown = e => {
       e.preventDefault();
-      if (!ready || held.has(button)) return;
+      if (!ready || held.has(button) || (button === fire && (!lives || bossState === 'defeated'))) return;
       held.set(button, e.pointerId);
       button.setPointerCapture(e.pointerId);
       button.classList.add('down');
@@ -496,16 +520,19 @@ header {
     };
     button.onpointerup = button.onpointercancel = button.onlostpointercapture = e => {
       if (held.get(button) !== e.pointerId) return;
-      held.delete(button);
-      button.classList.remove('down');
-      if (button.id === 'focus') { input.focus = false; send(); }
+      release(button);
+      if (button.id === 'focus') send();
     };
   }
+  fire.onpointerleave = fire.onpointerup;
+  fire.onpointermove = e => {
+    // Captured touches keep targeting X even after sliding off its round face.
+    if (held.get(fire) === e.pointerId &&
+        (!e.buttons || document.elementFromPoint(e.clientX, e.clientY) !== fire)) release(fire);
+  };
   function releaseAll() {
     center();
-    for (const button of held.keys()) button.classList.remove('down');
-    held.clear();
-    input.focus = false;
+    for (const button of held.keys()) release(button);
     send();
   }
   window.addEventListener('blur', releaseAll);

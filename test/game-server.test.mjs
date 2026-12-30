@@ -133,6 +133,87 @@ test('role claims, reconnect, private state and wall permissions', { timeout: 50
   assert.equal(health.players, 3);
 });
 
+test('only a wall can reset, including a wall with a local keyboard player', { timeout: 3000 }, async t => {
+  const { client } = setup(t);
+  const phone = client(), wall = client();
+  await phone.timeout(1000).emitWithAck('player:join', {});
+  phone.emit('wall:join');
+  assert.equal((await phone.timeout(1000).emitWithAck('wall:reset')).code, 'FORBIDDEN');
+  wall.emit('wall:join');
+  await wall.timeout(1000).emitWithAck('player:join', {});
+  assert.ok((await wall.timeout(1000).emitWithAck('wall:reset')).ok);
+  assert.equal((await wall.timeout(1000).emitWithAck('wall:reset')).code, 'RATE_LIMIT');
+});
+
+test('late walls see persistent damage and reset reaches everyone without replacing controllers',
+  { timeout: 5000 }, async t => {
+    const { client, request } = setup(t, { wallToken: 'control' });
+    await sync(request, guest);
+    const wall = client({ wallToken: 'control' }), phone = client(), other = client();
+    const join = (socket, data) => socket.timeout(1000).emitWithAck('player:join', data);
+    const claim = await join(phone, { email: guest.email }), anon = await join(other, { name: '玩家' });
+    const { round } = claim;
+    assert.ok(Number.isInteger(round));
+    const ids = [phone.id, other.id];
+    wall.emit('wall:join');
+    await once(wall, 'snapshot');
+    phone.emit('action', 'fire', round);
+    let damaged;
+    do { [damaged] = await once(wall, 'snapshot'); } while (damaged.boss.hp === damaged.boss.maxHp || damaged.playerHits.length);
+    assert.ok(damaged.boss.shell.some(value => value > 0));
+    const late = client({ wallToken: 'wrong' });
+    late.emit('wall:join');
+    const [initial] = await once(late, 'snapshot');
+    assert.deepEqual(initial.boss.shell, damaged.boss.shell);
+    assert.equal(initial.boss.hp, damaged.boss.hp);
+    assert.equal((await late.timeout(1000).emitWithAck('wall:reset')).code, 'FORBIDDEN');
+
+    async function nextRound(socket, event) {
+      let packet;
+      do { [packet] = await once(socket, event); } while (packet.round === round);
+      assert.equal(packet.round, round + 1);
+      return packet;
+    }
+    phone.emit('action', 'dash', round);
+    other.emit('action', 'fire', round);
+    const [fresh, second, self, peer, reply] = await Promise.all([
+      nextRound(wall, 'snapshot'), nextRound(late, 'snapshot'),
+      nextRound(phone, 'self'), nextRound(other, 'self'), wall.timeout(1000).emitWithAck('wall:reset'),
+    ]);
+    assert.ok(reply.ok);
+    assert.deepEqual(fresh, second);
+    assert.equal(fresh.boss.hp, fresh.boss.maxHp);
+    assert.ok(fresh.boss.shell.every(value => value === 0));
+    assert.deepEqual([fresh.bullets, fresh.playerBullets, fresh.playerHits], [[], [], []]);
+    assert.equal(fresh.online, 2);
+    for (const record of damaged.leaderboard) {
+      assert.ok(fresh.leaderboard.find(row => row.id === record.id).bestSurvivalMs >= record.bestSurvivalMs);
+    }
+    for (const [state, before] of [[self, claim], [peer, anon]]) {
+      assert.equal(state.id, before.id);
+      assert.equal(state.name, before.name);
+      assert.equal(state.lives, 3);
+      assert.equal(state.dashCd, 0);
+    }
+    assert.deepEqual([phone.id, other.id], ids);
+    assert.deepEqual(await join(phone, {}), { ...claim, round: fresh.round });
+    assert.deepEqual(await join(other, {}), { ...anon, round: fresh.round });
+
+    // Old packets crossing the reset boundary must not revive held controls.
+    phone.emit('input', { x: 1, y: 0, round });
+    phone.emit('action', 'dash', round);
+    phone.emit('action', 'fire', round);
+    await phone.timeout(1000).emitWithAck('latency');
+    await once(wall, 'snapshot');
+    const [idle] = await once(wall, 'snapshot');
+    assert.deepEqual(idle.players[0].slice(1, 3), fresh.players[0].slice(1, 3));
+    assert.deepEqual([idle.playerBullets, idle.playerHits], [[], []]);
+    phone.emit('action', 'fire', fresh.round);
+    let continued;
+    do { [continued] = await once(wall, 'snapshot'); } while (!continued.playerBullets.length);
+    assert.equal(continued.online, 2);
+  });
+
 test('leave releases a check-in immediately, revokes resume and removes anonymous players', { timeout: 5000 }, async t => {
   const { client, request } = setup(t);
   await sync(request, { checkins: [guest] });
@@ -155,6 +236,31 @@ test('leave releases a check-in immediately, revokes resume and removes anonymou
   await phone.timeout(1000).emitWithAck('player:leave');
   assert.equal((await (await request(url + '/health')).json()).players, 0);
   assert.equal((await client().timeout(1000).emitWithAck('player:join', { email: guest.email })).id, first.id);
+});
+
+test('a phone shot reaches the wall and reclaiming a check-in reuses the same ranked identity', { timeout: 5000 }, async t => {
+  const { client, request } = setup(t);
+  await sync(request, guest);
+  const phone = client(), wall = client();
+  const first = await phone.timeout(1000).emitWithAck('player:join', { email: guest.email });
+  wall.emit('wall:join');
+  await once(wall, 'snapshot');
+  phone.emit('action', 'fire');
+  let snapshot;
+  do { [snapshot] = await once(wall, 'snapshot'); } while (!snapshot.playerHits.length);
+  assert.equal(snapshot.playerHits.length, 1);
+  assert.ok(snapshot.leaderboard[0].bestSurvivalMs > 0);
+  await phone.timeout(1000).emitWithAck('player:leave');
+  const [left] = await once(wall, 'snapshot');
+  assert.equal(left.leaderboard[0].status, 'left');
+  assert.ok(left.leaderboard[0].bestSurvivalMs >= snapshot.leaderboard[0].bestSurvivalMs);
+
+  await sync(request, { ...guest, name: '新昵称' });
+  const next = await phone.timeout(1000).emitWithAck('player:join', { email: guest.email.toLowerCase() });
+  assert.equal(next.id, first.id);
+  const [rejoined] = await once(wall, 'snapshot');
+  assert.deepEqual(rejoined.leaderboard, [{ ...left.leaderboard[0], name: '新昵称', status: 'alive' }]);
+  assert.doesNotMatch(JSON.stringify(rejoined), /@|token|checkedInAt/i);
 });
 
 test('offline leave cannot remove another active session or a reclaimed role', { timeout: 5000 }, async t => {

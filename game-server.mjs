@@ -54,10 +54,10 @@ async function readBody(req) {
 function attachSockets(io, game, store, wallToken) {
   let lastReset = -Infinity, lastDemo = -Infinity;
   io.on('connection', socket => {
-    let player, lastJoin = -Infinity;
+    let player, controllerOnly = false, lastJoin = -Infinity;
     const owns = () => player?.socket === socket;
     socket.on('wall:join', () => {
-      if (socket.rooms.has('walls')) return;
+      if (controllerOnly || socket.rooms.has('walls')) return;
       socket.join('walls');
       socket.emit('snapshot', game.snapshot());
     });
@@ -77,6 +77,9 @@ function attachSockets(io, game, store, wallToken) {
         }
         lastReset = now;
         game.reset();
+        // Send the empty court reliably before the next physics tick or volatile update.
+        io.to('walls').emit('snapshot', game.snapshot());
+        for (const p of game.players.values()) p.socket?.emit('self', game.self(p));
         reply({ ok: true });
       });
     }
@@ -89,8 +92,10 @@ function attachSockets(io, game, store, wallToken) {
         const result = store.join(socket, data);
         if (result.ok === false) return ack(result);
         player = result;
+        // A wall can add a keyboard player. A controller cannot promote itself.
+        controllerOnly = !socket.rooms.has('walls');
       }
-      ack({ ok: true, id: player.id, name: player.name, resumeToken: player.token });
+      ack({ ok: true, id: player.id, name: player.name, resumeToken: player.token, round: game.round });
       socket.emit('self', game.self(player));
     });
     socket.on('player:leave', (data, ack) => {
@@ -98,14 +103,16 @@ function attachSockets(io, game, store, wallToken) {
       // When leaving offline, the buffered event arrives on a fresh socket.
       const leaving = owns() ? player : data?.resumeToken && store.byToken(data.resumeToken);
       if (leaving && (!leaving.socket || leaving.socket === socket)) {
-        game.players.delete(leaving.id);
+        game.remove(leaving);
         player = null;
         lastJoin = -Infinity;
       }
       if (typeof ack === 'function') ack({ ok: true });
     });
-    socket.on('input', data => { if (owns()) game.input(player, data); });
-    socket.on('action', type => { if (owns()) game.action(player, type); });
+    // Older clients omit round. Drop tagged packets still in flight at reset.
+    const current = round => owns() && (round === undefined || round === game.round);
+    socket.on('input', data => { if (current(data?.round)) game.input(player, data); });
+    socket.on('action', (type, round) => { if (current(round)) game.action(player, type); });
     socket.on('latency', ack => { if (typeof ack === 'function') ack(); });
     socket.on('disconnect', () => { if (owns()) game.disconnect(player); });
   });
@@ -145,7 +152,8 @@ export function createGameServer({ port = 3100, lanUrl = '', wallToken = '' } = 
         const avg = values.reduce((sum, value) => sum + value, 0) / (values.length || 1);
         return json(200, { ok: true, gameServer: true, tickAvgMs: +avg.toFixed(3),
           tickP95Ms: +(values[Math.ceil(values.length * .95) - 1] || 0).toFixed(3),
-          players: game.players.size, online: game.online, bullets: game.count, uptimeSec: Math.floor((performance.now() - started) / 1000) });
+          players: game.players.size, online: game.online, bullets: game.count, playerBullets: game.shotCount,
+          uptimeSec: Math.floor((performance.now() - started) / 1000) });
       }
       if (path === '/api/game-server') return json(200, {});
       if (path === '/api/checkins/summary') return json(200, store.summary());

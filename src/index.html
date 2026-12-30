@@ -115,6 +115,29 @@
   #game-hud b,#game-count b{font-size:1.2em;color:#fff}
   #game-count{right:2vw}
   #game-count span:last-child,#game-count #game-online{color:var(--green)}
+  #game-reset{pointer-events:auto;font-size:.9em;font-weight:600;color:var(--ice);background:#07101a;border-color:#41647a;padding:.55em .8em}
+  #game-reset:hover,#game-reset:focus-visible{border-color:var(--ice);background:#142d40;color:white}
+  #game-reset:disabled{opacity:.55;cursor:default}
+  #boss-health{position:absolute;left:50%;top:50%;width:min(24vw,42vh);font-size:min(1vw,1.78vh);box-sizing:border-box;padding:.25em .55em .45em;background:#03080ef5;color:var(--ice);font-weight:700;letter-spacing:.06em}
+  #boss-health header{display:flex;align-items:baseline;justify-content:space-between;line-height:1.45}
+  #boss-value{color:#eaf5ff;font-weight:500;letter-spacing:0;font-size:.88em}
+  #boss-track{height:.62em;margin-top:.25em;position:relative;background:#202936;overflow:hidden}
+  #boss-fill{height:100%;background:var(--green);transform-origin:left}
+  #boss-track::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 calc(5% - 2px),#060b11 calc(5% - 2px) 5%)}
+  #boss-health.low #boss-fill{background:#ff5266}
+  #boss-health.hit #boss-fill{background:white}
+  #boss-health.hit #boss-percent{color:white}
+  #game-ranking{position:absolute;right:1.6vw;top:10vh;width:min(18vw,32vh);box-sizing:border-box;padding:.75em .85em .4em;font-size:min(.96vw,1.7vh);background:#070c13c9;border:1px solid #a9e6ff44;text-shadow:0 1px 3px #000,0 0 5px #000}
+  #game-ranking h2{margin:0;padding-bottom:.65em;font-size:1.04em;letter-spacing:.06em;color:var(--ice);border-bottom:1px solid #a9e6ff40}
+  #game-ranking ol{margin:0;padding:0;list-style:none;counter-reset:rank}
+  #game-ranking ol:empty::after{content:"等待玩家加入";display:block;padding:1em 0;text-align:center;color:#b1bfc9}
+  #game-ranking li{display:grid;grid-template-columns:1.4em minmax(0,1fr) auto 2.85em;gap:.5em;align-items:center;line-height:2.25;counter-increment:rank}
+  #game-ranking li::before{content:counter(rank,decimal-leading-zero);color:#a4b7c9;font-size:.9em}
+  #game-ranking li:first-child::before,#game-ranking li:first-child b{color:#ffda65}
+  #game-ranking span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  #game-ranking small{font-size:.86em;text-align:right;color:#b1bfc9}
+  #game-ranking [data-status="alive"] small{color:var(--green)}
+  #game-ranking [data-status="dead"] small{color:#ff8491}
   #game-phase{border-left:1px solid #33404a;padding-left:1.1em;color:var(--ice);font-weight:700}
   #arena.alert #game-phase{color:var(--red);text-shadow:0 0 1em #ff2a3c77}
   #game-arrival,#game-status{position:absolute;max-width:70vw;overflow:hidden;text-overflow:ellipsis;text-align:center;top:8vh;line-height:1.6;color:var(--green);text-shadow:0 2px 5px #000}
@@ -146,7 +169,18 @@
 <section id="arena" aria-label="Grok Build 弹幕竞技场" hidden>
   <canvas id="arena-canvas"></canvas>
   <div id="game-hud"><span>WAVE <b id="game-wave">01</b></span><span id="game-phase">NORMAL</span></div>
-  <div id="game-count"><span>存活 <b id="game-alive">0/0</b></span><span>● 在线 <b id="game-online">0</b></span></div>
+  <div id="game-count">
+    <button id="game-reset" type="button" title="全局重置 [R]，保留在线玩家和历史成绩" disabled>全局重置（RESET）</button>
+    <span>存活 <b id="game-alive">0/0</b></span><span>● 在线 <b id="game-online">0</b></span>
+  </div>
+  <div id="boss-health" hidden>
+    <header><span>BOSS HP</span><span id="boss-value"></span><b id="boss-percent"></b></header>
+    <div id="boss-track"><div id="boss-fill"></div></div>
+  </div>
+  <aside id="game-ranking" aria-labelledby="game-ranking-title">
+    <h2 id="game-ranking-title">历史存活时间排行榜</h2>
+    <ol id="game-leaderboard"></ol>
+  </aside>
   <div id="game-arrival" role="status"></div>
   <div id="game-status" role="status"></div>
   <div id="game-card" hidden>
@@ -157,7 +191,7 @@
   </div>
   <div id="game-controls">
     <button id="game-join" type="button" disabled>本地试玩</button>
-    <span id="game-keys">WASD / 方向键 移动　 SPACE 模拟签到　 R 重置波次</span>
+    <span id="game-keys">WASD / 方向键 加入并移动　 J 射击（按住连发）　 SPACE 模拟签到　 R 全局重置</span>
   </div>
 </section>
 
@@ -577,7 +611,8 @@ const compMat = new THREE.ShaderMaterial({
         } else {
           vec3 ink = pow(texture2D(uScene, fuv - push).rgb, vec3(0.4545));
           float level = max(max(ink.r, ink.g), ink.b) / uMarkPeak;
-          g = rampGlyph(level); fin = ff;
+          // Damaged shell cells expose the unlettered, dark inner surface.
+          g = rampGlyph(!uShowBackdrop && level < 0.17 ? 0.0 : level); fin = ff;
           col = ink * 1.22 * surface.a;
           wash = pow(surface.rgb, vec3(0.4545)) * uSurface * surface.a;
         }
