@@ -168,6 +168,13 @@
     width: 1px; height: calc(var(--sponsor-h) * 0.42); background: #2a2d35; flex: 0 0 auto;
     margin: 0 clamp(2px, 0.25vw, 8px);
   }
+  /* Game mode: logos at 75% of the current size. Default mode unchanged. */
+  body.gaming #sponsor-row img {
+    height: calc(var(--sponsor-h) * 0.70 * 0.75);
+  }
+  body.gaming #sponsor-row .sponsor-split {
+    height: calc(var(--sponsor-h) * 0.42 * 0.75);
+  }
   #desk-corner { bottom: calc(var(--sponsor-h) + 1.4vh); }
   #game-mode { bottom: calc(var(--sponsor-h) + 1.4vh); }
   body.gaming #game-mode { bottom: calc(var(--sponsor-h) + 1.2vh); }
