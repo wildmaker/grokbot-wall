@@ -26,6 +26,10 @@ for (const name of ['index', 'play']) {
   for (const asset of ['logo-mark', 'wordmark']) {
     html = html.replaceAll(`<!--@${asset}-->`, () => read(`assets/brand/grok-build-${asset}-white.svg`));
   }
+  html = html.replace(/<!--@sponsor:([a-z0-9.-]+)-->/g, (_, file) => {
+    const bytes = fs.readFileSync(path.join(ROOT, 'assets/sponsors', file));
+    return `data:image/png;base64,${bytes.toString('base64')}`;
+  });
   html = html.replace('<!--SOCKET_IO-->', () => script('node_modules/socket.io/client-dist/socket.io.min.js'))
     .replace('<!--AVATAR-->', () => script('src/avatar.js'))
     .replace(/<script src="([^"]+)" data-inline><\/script>/g, (_, src) => script('src/' + src));
