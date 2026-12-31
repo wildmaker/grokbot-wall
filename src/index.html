@@ -151,6 +151,37 @@
   #game-route{color:var(--green);font-size:min(1vw,1.35vh);letter-spacing:.09em}
   #game-url{color:#b1bfc9;max-width:100%;overflow-wrap:anywhere;text-align:center;font-size:min(.78vw,1.2vh);line-height:1.2}
   @media(max-width:900px){#game-controls span{display:none}#game-count{gap:.45em;font-size:.8em}#game-hud{font-size:.85em;gap:.5em}}
+
+  /* Bottom sponsor/partner row: always the bottom-most strip, both modes. */
+  :root { --sponsor-h: clamp(52px, 7.4vh, 176px); }
+  #sponsor-row {
+    position: fixed; left: 0; right: 0; bottom: 0; height: var(--sponsor-h);
+    z-index: 6; display: flex; align-items: center; justify-content: center;
+    gap: clamp(6px, 0.55vw, 18px); padding: 0 1.2vw; box-sizing: border-box;
+    background: #000; pointer-events: none;
+  }
+  #sponsor-row img {
+    display: block; height: calc(var(--sponsor-h) * 0.70); width: auto;
+    object-fit: contain; flex: 0 1 auto; min-width: 0;
+  }
+  #sponsor-row .sponsor-split {
+    width: 1px; height: calc(var(--sponsor-h) * 0.42); background: #2a2d35; flex: 0 0 auto;
+    margin: 0 clamp(2px, 0.25vw, 8px);
+  }
+  /* Game mode: logos at 75% of the current size. Default mode unchanged. */
+  body.gaming #sponsor-row img {
+    height: calc(var(--sponsor-h) * 0.70 * 0.75);
+  }
+  body.gaming #sponsor-row .sponsor-split {
+    height: calc(var(--sponsor-h) * 0.42 * 0.75);
+  }
+  #desk-corner { bottom: calc(var(--sponsor-h) + 1.4vh); }
+  #game-mode { bottom: calc(var(--sponsor-h) + 1.4vh); }
+  body.gaming #game-mode { bottom: calc(var(--sponsor-h) + 1.2vh); }
+  #game-controls { bottom: calc(var(--sponsor-h) + 1.1vh); }
+  #game-card { bottom: calc(var(--sponsor-h) + 1.1vh); }
+  #desk-open { bottom: calc(var(--sponsor-h) + 18px); }
+  #toast { bottom: calc(var(--sponsor-h) + 16px); }
 </style>
 </head>
 <body>
@@ -930,7 +961,12 @@ function layout() {
   return {
     inset, FW, feedC: cols - FW - inset + 1, feedR: 2, feedMax: Math.max(1, bannerR - 6),
     markCx: cols * 0.34, markCy: rows * 0.46, markRadPx: Math.min(rows * ch * 0.34, cols * cw * 0.25),
-    bannerR, bottomR: rows - 2,
+    bannerR, bottomR: (() => {
+      const footer = document.getElementById('sponsor-row');
+      const footerPx = footer ? footer.offsetHeight : 0;
+      const reserve = footerPx ? Math.ceil(footerPx / ch) + 1 : 2;
+      return Math.max(bannerR + 3, rows - reserve);
+    })(),
   };
 }
 // Desk console is always reachable via the bottom-right button (and D). ?desk just auto-opens it on load.
@@ -1484,5 +1520,22 @@ async function boot() {
 <script>
 boot().catch(e => showErr(String(e.stack || e)));
 </script>
+
+<footer id="sponsor-row" aria-label="赞助与合作伙伴">
+  <img src="<!--@sponsor:01-sponsor-zhihu.png-->" alt="知乎">
+  <img src="<!--@sponsor:02-sponsor-zhihu-tech.png-->" alt="知乎科技">
+  <img src="<!--@sponsor:03-sponsor-token-space.png-->" alt="Token space">
+  <img src="<!--@sponsor:04-sponsor-opendev.png-->" alt="OpenDev">
+  <img src="<!--@sponsor:05-sponsor-modaleap.png-->" alt="模态跃迁">
+  <img src="<!--@sponsor:06-sponsor-opensource-fusion.png-->" alt="开源聚变AI社区">
+  <span class="sponsor-split" aria-hidden="true"></span>
+  <img src="<!--@sponsor:07-partner-0x00-community.png-->" alt="0x00 Community">
+  <img src="<!--@sponsor:08-partner-adventurex.png-->" alt="AdventureX">
+  <img src="<!--@sponsor:09-partner-geoscience-cafe.png-->" alt="GeoScience Cafe">
+  <img src="<!--@sponsor:10-partner-hust-ai-builders.png-->" alt="HUST AI BUILDERS">
+  <img src="<!--@sponsor:11-partner-whu-blockchain.png-->" alt="武汉大学区块链协会">
+  <img src="<!--@sponsor:12-partner-whu-yubing.png-->" alt="武汉大学 语冰社区">
+  <img src="<!--@sponsor:13-partner-cug-eic.png-->" alt="中国地质大学电子信息研创会">
+</footer>
 </body>
 </html>
